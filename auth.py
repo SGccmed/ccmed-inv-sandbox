@@ -56,8 +56,8 @@ def _iso(dt):
 ROLES = ["SuperAdmin", "Admin", "Sales", "Shipping", "Technician"]
 ADMIN_ROLES = {"SuperAdmin", "Admin"}
 ROLE_HELP = {
-    "SuperAdmin": "Everything, including admin accounts, database restore and backups",
-    "Admin": "All inventory, customers, catalog and settings; manages Sales/Shipping/Technician staff",
+    "SuperAdmin": "Everything, including admin accounts and database backups",
+    "Admin": "All inventory, customers, catalog and settings; restores the database (data only); manages Sales/Shipping/Technician staff",
     "Sales": "Customers, repair tickets, pricing and approvals; sees purchase costs",
     "Shipping": "Receiving, shelf moves, repair tickets, and shipping repairs back",
     "Technician": "Repair evaluation and repair work, core updates, shelf moves; can open their own repair tickets",
@@ -92,7 +92,7 @@ PERMISSIONS = {
     "users_manage":   {_SA, _A},              # Admins manage non-admin staff only
     "admins_manage":  {_SA},
     "backup":         {_SA},
-    "restore":        {_SA},
+    "restore":        {_SA, _A},            # Nov 25, 2026: Admins too (data only; accounts are kept, see app.py)
 }
 
 

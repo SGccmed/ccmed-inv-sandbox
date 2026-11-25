@@ -303,7 +303,7 @@ def backup_download():
 RESTORE_PAGE='''<p><a href="/products/admin">Back to admin</a></p><div class="panel"><h1>Restore database from a backup</h1>
 <p>Upload an <b>inventory.db</b> file (for example, the one from your computer, a backup downloaded from this site, or
 <b>walkthrough_inventory.db</b> / <b>demo_inventory.db</b>). It replaces <b>all</b> current inventory data.</p>
-<p>User accounts on this site are kept if the uploaded file has none.</p>
+<p>User accounts on this site are kept if the uploaded file has none.{% if not is_super %} As an Admin, the accounts on this site are always kept: any accounts in the file are ignored (only a SuperAdmin can restore accounts).{% endif %}</p>
 <form method="post" enctype="multipart/form-data" id="restoreform"><label>Database file</label><input type="file" name="file" accept=".db,.sqlite,.sqlite3" required>
 <label><input type="checkbox" name="safety" value="yes" checked style="width:auto" id="safety"> Download a safety copy of the current data first (recommended)</label>
 <div id="skipbox" class="msg" style="display:none">
@@ -348,7 +348,7 @@ def restore_upload():
  # Admin-only: replace the live database with an uploaded SQLite file.
  from auth import simple_page
  if not can('restore'):abort(403)
- if request.method=='GET':return simple_page('Restore database',RESTORE_PAGE,width=640)
+ if request.method=='GET':return simple_page('Restore database',RESTORE_PAGE,width=640,is_super='SuperAdmin' in roles_of(g.user))
  f=request.files.get('file')
  if not f or request.form.get('confirm')!='yes':flash('Choose a file and tick the confirmation box.');return redirect(url_for('restore_upload'))
  want_safety=request.form.get('safety')=='yes'
@@ -372,9 +372,13 @@ def restore_upload():
  current_users=[dict(r) for r in live.execute('SELECT * FROM users')]
  src=sqlite3.connect(up);src.backup(live);src.close();live.close()
  # If the uploaded file has no accounts, copy the current ones back BEFORE anything else creates users,
- # so everyone keeps the same logins (and the same account IDs).
+ # so everyone keeps the same logins (and the same account IDs). Admins (not SuperAdmins) may restore data since
+ # Nov 25, 2026, but never accounts: the file's accounts are dropped and the current ones kept, so a restore can't
+ # be used to give anyone more access.
  c=conn();ensure_user_schema(c)
  file_has_users=c.execute('SELECT COUNT(*) FROM users').fetchone()[0]>0
+ if file_has_users and 'SuperAdmin' not in roles_of(g.user):
+  c.execute('DELETE FROM users');file_has_users=False
  if not file_has_users:
   have={r[1] for r in c.execute('PRAGMA table_info(users)')}
   for u in current_users:
@@ -427,11 +431,13 @@ cores.register_core_routes(app,conn,BASE,new_inventory_code,norm)
 search.register_search_routes(app,conn)
 salesforce.register_salesforce_routes(app,conn)
 home.register_home_routes(app,conn,BASE)
+import reports  # eval reports on customer repair tickets (reports.py, v1.23)
+reports.register_report_routes(app,conn,BASE)
 costs.register_cost_routes(app,conn)
 
 def init_db():
  c=conn()
- c.executescript(SCHEMA);R.ensure_repair_schema(c);ensure_entry_schema(c);cores.ensure_core_schema(c);ensure_user_schema(c);ensure_client_schema(c);home.ensure_home_schema(c);costs.ensure_cost_schema(c);ensure_product_schema(c);history.ensure_history_schema(c);theme.ensure_theme_schema(c)
+ c.executescript(SCHEMA);R.ensure_repair_schema(c);ensure_entry_schema(c);cores.ensure_core_schema(c);ensure_user_schema(c);ensure_client_schema(c);home.ensure_home_schema(c);costs.ensure_cost_schema(c);ensure_product_schema(c);history.ensure_history_schema(c);theme.ensure_theme_schema(c);reports.ensure_report_schema(c)
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.

@@ -47,6 +47,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `theme.py` | Light / Dark / OLED: the palettes and the colour swap applied to every page for the signed-in person's theme |
 | `shipping.py` | The Shipping queue page (a first version until the Shipping rework) |
 | `ccmed-logo.svg`, `ccmed-mark.svg` | The company logo (sidebar) and its "C" mark (collapsed sidebar, phones), served at `/assets/` |
+| `reports.py`, `report.html` | The Eval report tab on a repair ticket, its printable page (logo watermark, page footer, Print / Save as PDF), photos, Draft / Final / Sent |
 | `history.py` | The stock item's Product history (newest first) and Send to repair |
 | `costs.py` | Cost adjustments (Admins): corrects a cost or quoted price with a required reason, keeps the history |
 | `cores.py` | Core repairs: ticket updates, statuses, costs, converting to stock |
@@ -76,8 +77,8 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 
 Each account has one or more roles. The full rules are in `PERMISSIONS` in `auth.py` and are checked on the server for every action.
 
-- **SuperAdmin**: everything, plus Admin accounts, database backup and restore.
-- **Admin**: all inventory, customers, catalog and settings, linking customers to Salesforce. Manages Sales, Shipping and Technician accounts.
+- **SuperAdmin**: everything, plus Admin accounts and database backups. Restoring a file that contains accounts replaces the accounts too.
+- **Admin**: all inventory, customers, catalog and settings, linking customers to Salesforce, restoring the database (data only; accounts are kept). Manages Sales, Shipping and Technician accounts.
 - **Sales**: customers, repair tickets, repair pricing and approvals, inventory lookups and purchase costs.
 - **Shipping**: receiving, shelf moves, repair tickets, shipping repairs back (Ready to Ship to Shipped) and closing them once shipped.
 - **Technician**: repair evaluation and repair work, ticket updates on repairs and cores (can enter parts costs but not see amounts), shelf moves, opening their own repair tickets (assigned to themselves). Can read the Product Database, Active and All lists, but has no Sold, Loaners or Rental lists; a single record still opens from search results or a serial alert. On a repair ticket a technician edits eval findings, location, assignment and updates; serial, model, part number, manufacturer, customer and RMA corrections are for Shipping, Sales or Admin. No costs or prices.
@@ -113,6 +114,11 @@ Each customer repair is a ticket with one owner at each stage, like an IT helpde
 - **Shipping a repair:** choosing **Shipped** asks for the carrier (UPS, FedEx, USPS, DHL, Freight, Courier, Customer pickup, Hand delivered, Other) and the tracking number (not needed for pickup or hand delivery). Both are saved on the ticket with a link to the carrier's tracking page, and listed under **Recently shipped** on the Shipping queue for 14 days. Shipping, Sales and Admins can correct them under Ticket details.
 - **Partner (outsourced) repairs (since v1.20):** before approval, At Partner → **Eval Complete** brings the partner's evaluation back to Sales to quote. After approval the drop-down offers the ways back instead: **Returning from Partner** (coming back to the office; asks for the partner's carrier and tracking number) or **Shipped** (the partner ships straight to the customer). Sales or Shipping can make those moves. A second evaluation is still possible under "Additional eval / re-quote". Returning tickets are listed on the Shipping queue's **Inbound** tab; when one arrives Shipping moves it to Ready to Ship, or to In Repair if a tech should inspect it first (Ready to Ship can also go to In Repair for an inspection).
 - **Tracking at a glance:** a ticket with tracking shows it under the guide text, with links, and an **Edit tracking** link that jumps to the fields in Ticket details (corrections are saved with Save details and logged).
+- **Eval report (since v1.23):** every repair ticket has two tabs, **Ticket** and **Eval report**. The report fills in the customer, received date, manufacturer, model, serial and part number by itself. The technician writes, in print order: **Recommendation**, **Reported problem** (starts from the ticket's intake notes), **Findings**, and adds up to 4 **customer-supplied images** (printed with the reported problem) and up to 4 **photos of testing** (after the findings), with captions; phone photos are shrunk before upload. Technicians and Admins write it; everyone else can read and print it.
+- **Printing the report:** **Preview & print / PDF** opens a letter-size page with the CC Medical logo at the top and as a faint watermark, the technician in the header, "Attention:" the customer's primary contact, any earlier repairs on the same serial, and a footer on every page (ticket and technician on the left, "Page 1 of 2" on the right). Choose **Save as PDF** in the print window to get the customer's PDF. It always prints light, whatever your theme. Sales and Admins can tick **Include the quote** to add an Estimate box (quoted price, QuickBooks estimate #, valid 30 days; $0 for warranty).
+- **Draft, Final, Sent:** a report is a **Draft** (DRAFT shows on the print) until Sales or an Admin clicks **Mark final**; **Sent to customer** records who sent it and when. Each step goes in the work log. A final report is locked for technicians; Admins can still edit it or **Reopen as draft**. The Eval report tab and the queue show the report's status.
+- **Reports to write:** technicians and Admins have a Home tile and a queue tab listing tickets In Evaluation or Eval Complete without a final report.
+- **Eval summary:** the Ticket details box that used to be Eval findings is now a short plain-text **Eval summary** for Sales (one or two lines). A new report's Findings start from it.
 - **Closing:** choosing **Closed** shows the resolution picker ("Work it out for me" by default). Since v1.19 **Shipping can close a Shipped ticket** as well as Admins, since they handle the last step; Recently shipped on the Shipping queue marks tickets that aren't closed yet. Admins can still add the invoice number after a ticket is closed.
 - **The queue** can be sorted by any column (click the header; click again to reverse). It opens longest-in-stage first and has a Received date column.
 - **On hold** stages don't turn yellow or red.
@@ -228,7 +234,7 @@ Leave `CCM_DB_PATH` unset on the free plan.
 
 The free plan has no permanent disk. After about 15 idle minutes the site sleeps, and the database is erased on wake-up and on every deploy.
 
-- **Demo data** must be re-uploaded: sign in as SuperAdmin, go to `/admin/restore` and upload `demo_inventory.db`.
+- **Demo data** must be re-uploaded: sign in as SuperAdmin or Admin, go to `/admin/restore` and upload `demo_inventory.db`.
 - **Favorites, recent pages and cost adjustments** are in the database too, so they reset with it.
 
 Never enter real customer or inventory data while on the free plan.
@@ -265,7 +271,7 @@ python app.py import "C:\path\to\inventory.xlsx"
 
 ## Backups
 
-A SuperAdmin can download the whole database from **Product Database → Admin Mode → Download database backup**, and replace it at `/admin/restore`. The restore page downloads a safety copy of the current data first; that's ticked by default. For demo data you can untick it: a second "Skip the safety copy?" step appears, and its **Yes, skip it** button unlocks after 5 seconds. Without the safety copy you land on Home with a summary of what was restored (for example "69 stock items, 22 repair tickets, 8 cores").
+A SuperAdmin can download the whole database from **Product Database → Admin Mode → Download database backup**. SuperAdmins and Admins can replace it at `/admin/restore`; when an Admin restores, the site's current user accounts are always kept and any accounts in the file are ignored. The restore page downloads a safety copy of the current data first; that's ticked by default. For demo data you can untick it: a second "Skip the safety copy?" step appears, and its **Yes, skip it** button unlocks after 5 seconds. Without the safety copy you land on Home with a summary of what was restored (for example "69 stock items, 22 repair tickets, 8 cores").
 
 ## Optional settings (environment variables)
 
