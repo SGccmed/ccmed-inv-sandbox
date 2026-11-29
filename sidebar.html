@@ -496,7 +496,10 @@
       <button type="button" class="ccm-sec-btn" title="Repairs"><svg viewBox="0 0 24 24"><path d="M14.5 5.5a4.5 4.5 0 0 0 5.6 5.6L11 20.2a2.3 2.3 0 0 1-3.2-3.2L16.9 7.9"/><path d="M14.5 5.5 17 3l1 3 3 1-2.4 2.5"/></svg><span class="ccm-label">Repairs</span></button>
       <div class="ccm-sub">
         <div class="ccm-sub-title">Repairs</div>
-        <a class="ccm-link {% if sb_path.startswith('/repairs') %}on{% endif %}" href="/repairs"><span>Customer Repairs (RP)</span><span class="ccm-count" title="Open tickets">{{ sb_n.repairs }}</span></a>
+        {% if can('quick_quote') %}
+          <a class="ccm-link {% if sb_path == '/repairs/quote/new' %}on{% endif %}" href="/repairs/quote/new"><span>+ New repair quote</span></a>
+        {% endif %}
+        <a class="ccm-link {% if sb_path.startswith('/repairs') and sb_path != '/repairs/quote/new' %}on{% endif %}" href="/repairs"><span>Customer Repairs (RP)</span><span class="ccm-count" title="Open tickets">{{ sb_n.repairs }}</span></a>
         <a class="ccm-link {% if sb_path.startswith('/cores') %}on{% endif %}" href="/cores"><span>Core Repairs (CR)</span><span class="ccm-count" title="Open cores">{{ sb_n.cores }}</span></a>
       </div>
     </div>

@@ -85,7 +85,8 @@ PERMISSIONS = {
     "repair_assign":  {_SA, _A, _T},          # assign a tech to a ticket
     "repair_eval":    {_SA, _A, _T},          # write eval findings
     "repair_price":   {_SA, _A, _S},          # quoted price and QuickBooks estimate number
-    "repair_invoice": {_SA, _A},              # invoice number, resolution
+    "repair_invoice": {_SA, _A},
+    "quick_quote":    {_SA, _A, _S, _T},      # v1.25: + New repair quote (a ticket and its report in one form)              # invoice number, resolution
     "core_work":      {_SA, _A, _T},          # labor/parts, stage, QC
     "core_convert":   {_SA, _A},
     "catalog_admin":  {_SA, _A},
@@ -122,8 +123,14 @@ def clean_roles(values):
 
 def ensure_user_schema(c):
     c.executescript(USER_SCHEMA)
-    if "roles" not in {r[1] for r in c.execute("PRAGMA table_info(users)")}:
+    have = {r[1] for r in c.execute("PRAGMA table_info(users)")}
+    if "roles" not in have:
         c.execute("ALTER TABLE users ADD COLUMN roles TEXT")
+    # v1.25: a work email per account (shared ones are fine, e.g. repair@company), asked for once at first sign-in.
+    if "email" not in have:
+        c.execute("ALTER TABLE users ADD COLUMN email TEXT")
+    if "email_asked" not in have:
+        c.execute("ALTER TABLE users ADD COLUMN email_asked INTEGER NOT NULL DEFAULT 0")
     # Accounts from before roles existed: old admins become SuperAdmin; other staff stay view-only until given a role.
     c.execute("UPDATE users SET roles='SuperAdmin' WHERE roles IS NULL AND is_admin=1")
     c.execute("UPDATE users SET roles='' WHERE roles IS NULL")
@@ -170,6 +177,17 @@ def seed_users_from_env(c):
             print(f"[users] created {username} ({roles})")
         except ValueError as e:
             print(f"[users] {key}: {e}")
+
+
+EMAIL_RE = re.compile(r"^[^@\s;,<>\"']+@[^@\s;,<>\"']+\.[A-Za-z]{2,}$")
+
+
+def clean_email(value):
+    """A trimmed, lower-case email address, '' for blank. Raises ValueError if it doesn't look like one."""
+    value = (value or "").strip().lower()
+    if value and (len(value) > 120 or not EMAIL_RE.match(value)):
+        raise ValueError(f"\"{value[:60]}\" doesn't look like an email address.")
+    return value
 
 
 def validate_password(password):
@@ -236,7 +254,8 @@ USER_BLOCK = """<div style="margin-top:auto;padding:16px 13px 0;border-top:1px s
 {% if g.user %}{% if g.viewing_as %}<div style="background:#f5c451;color:#3a2a00;border-radius:7px;padding:7px 9px;margin-bottom:8px;font-weight:600">Viewing as {{ g.viewing_as }}
 <form method="post" action="/view-as" style="margin:6px 0 0"><input type="hidden" name="role" value=""><input type="hidden" name="next" value="{{ request.full_path }}"><button style="background:#3a2a00;color:#fff;border:0;border-radius:6px;padding:5px 9px;cursor:pointer;font:inherit;font-size:12px;margin:0">Back to SuperAdmin</button></form></div>{% endif %}
 Signed in as <b style="color:#fff">{{ g.user.username }}</b><br><span>{{ (g.user.roles or 'View only').replace(',', ' · ') }}</span><br>
-<a href="/account/password" style="color:#dce9f4;padding:6px 0;display:inline">Change password</a>
+<a href="/account/password" style="color:#dce9f4;padding:6px 0;display:inline">Change password</a> ·
+<a href="/account/email" style="color:#dce9f4;padding:6px 0;display:inline" title="{{ g.user.email or 'No email yet' }}">Email</a>
 {% if g.real_superadmin and not g.viewing_as %}<form method="post" action="/view-as" style="margin:8px 0 0;display:flex;gap:6px"><input type="hidden" name="next" value="{{ request.full_path }}"><select name="role" style="flex:1;min-width:0;padding:5px;border-radius:6px;border:0;font:inherit;font-size:12px"><option value="">View as…</option><option>Admin</option><option>Sales</option><option>Shipping</option><option>Technician</option></select><button style="background:#2b5f88;color:#fff;border:0;border-radius:6px;padding:5px 9px;cursor:pointer;font:inherit;font-size:12px;margin:0">Go</button></form>{% endif %}
 <form method="post" action="/logout" style="margin:8px 0 0"><button style="background:#2b5f88;color:#fff;border:0;border-radius:7px;padding:7px 12px;cursor:pointer;font:inherit;margin:0">Sign out</button></form>{% endif %}
 </div>"""
@@ -317,6 +336,7 @@ ENDPOINT_PERMISSIONS = {
     ("client_activity_add", "POST"): "client_edit",
     ("compatibility", "POST"): "catalog_admin",
     ("users", "*"): "users_manage",
+    ("repair_quote_new", "*"): "quick_quote",
     ("error_log_page", "*"): "errors_view",
 }
 
@@ -423,6 +443,11 @@ def register_auth(app, conn):
                     session.clear()
                     session.permanent = True
                     session["user_id"] = u["id"]
+                    # v1.25: the first sign-in asks for a work email (used on repair quotes); asked once, can be skipped.
+                    if not u["email"] and not u["email_asked"]:
+                        c.execute("UPDATE users SET email_asked=1 WHERE id=?", (u["id"],))
+                        c.commit()
+                        return redirect(url_for("account_email", next=nxt, first=1))
                     return redirect(nxt)
                 c.execute(
                     "INSERT INTO login_attempts(username, ip, attempted_at) VALUES (?,?,?)",
@@ -472,6 +497,36 @@ def register_auth(app, conn):
 <label>Confirm new password</label><input type="password" name="confirm" autocomplete="new-password" required minlength="{{ n }}">
 <button>Change password</button></form></div>""", n=MIN_PASSWORD_LENGTH)
 
+    @app.route("/account/email", methods=["GET", "POST"])
+    def account_email():
+        """v1.25: your work email. Shared addresses are fine (repair@…, sales@…); it's what "Use my email" adds to a
+        repair quote's "Please sign and email to" line."""
+        nxt = request.values.get("next", "/")
+        if not nxt.startswith("/") or nxt.startswith("//"):
+            nxt = "/"
+        if request.method == "POST":
+            try:
+                email = clean_email(request.form.get("email"))
+            except ValueError as e:
+                flash(str(e))
+                return redirect(url_for("account_email", next=nxt))
+            c = conn()
+            c.execute("UPDATE users SET email=?, email_asked=1 WHERE id=?", (email or None, g.user["id"]))
+            c.commit()
+            c.close()
+            flash("Email saved." if email else "Email removed.")
+            return redirect(nxt)
+        return simple_page("Your email", """
+<div class="panel"><h1>{{ 'Add your work email' if first else 'Your email' }}</h1>
+<p>Used on repair quotes: <b>Use my email</b> adds it to "Please sign and email to". A shared address is fine
+(for example repair@yourcompany.com or sales@yourcompany.com).</p>
+<form method="post"><input type="hidden" name="next" value="{{ nxt }}">
+<label for="em">Email</label><input id="em" type="email" name="email" value="{{ g.user.email or '' }}" maxlength="120" autocomplete="email" placeholder="name@company.com">
+<div class="inline"><button>Save</button>{% if first %}<a href="{{ nxt }}" style="margin-top:16px">Skip for now</a>{% else %}<a href="{{ nxt }}" style="margin-top:16px">Cancel</a>{% endif %}</div>
+</form></div>
+<p class="muted">You can change it any time from <b>Email</b> under your name in the sidebar's Account group.</p>""",
+                           nxt=nxt, first=request.args.get("first") == "1")
+
     @app.route("/users", methods=["GET", "POST"])
     def users():
         c = conn()
@@ -502,7 +557,10 @@ def register_auth(app, conn):
                         roles = clean_roles(f.getlist("roles"))
                         if set(roles.split(",")) & ADMIN_ROLES and not super_admin:
                             raise ValueError("Only a SuperAdmin can create Admin or SuperAdmin accounts.")
+                        email = clean_email(f.get("email"))
                         create_user(c, f.get("username"), f.get("password"), f.get("full_name"), roles=roles)
+                        if email:
+                            c.execute("UPDATE users SET email=? WHERE username=?", (email, f.get("username").strip()))
                         flash(f"Created user {f.get('username').strip()} ({roles.replace(',', ', ') or 'view only'}). Give them their temporary password and ask them to change it.")
                     elif action == "reset":
                         check_target(row)
@@ -516,7 +574,8 @@ def register_auth(app, conn):
                         check_target(row, roles)
                         if would_remove_last_superadmin(row, "SuperAdmin" in roles.split(",")):
                             raise ValueError("There must always be at least one active SuperAdmin.")
-                        c.execute("UPDATE users SET roles=?, full_name=? WHERE id=?", (roles, (f.get("full_name") or "").strip(), target))
+                        email = clean_email(f.get("email")) if "email" in f else (row["email"] or "")
+                        c.execute("UPDATE users SET roles=?, full_name=?, email=? WHERE id=?", (roles, (f.get("full_name") or "").strip(), email or None, target))
                         flash(f"Updated {row['username']}: {roles.replace(',', ', ') or 'view only'}.")
                     elif action in ("deactivate", "activate"):
                         check_target(row)
@@ -541,6 +600,7 @@ def register_auth(app, conn):
 <div class="panel"><h1>Add a user</h1><form method="post"><input type="hidden" name="action" value="create">
 <label>Username</label><input name="username" required maxlength="60">
 <label>Full name (shown to staff)</label><input name="full_name" maxlength="120">
+<label>Email (optional; a shared one like repair@company is fine)</label><input name="email" type="email" maxlength="120">
 <label>Temporary password (at least {{ n }} characters)</label><input name="password" type="password" required minlength="{{ n }}" autocomplete="new-password">
 <label>Roles (tick one or more)</label>
 {% for r in assignable %}<label style="display:flex;align-items:center;gap:7px;font-weight:400;font-size:14px;margin:4px 0"><input type="checkbox" name="roles" value="{{ r }}"><span><b>{{ r }}</b> <span class="muted">· {{ help[r] }}</span></span></label>{% endfor %}
@@ -549,9 +609,10 @@ def register_auth(app, conn):
 <tr><th>Username</th><th>Name &amp; roles</th><th>Status</th><th>Last sign-in</th><th>Password / access</th></tr>
 {% for u in rows %}{% set urole = (u.roles or '').split(',') %}{% set locked = u.id == g.user.id or (not super_admin and ('Admin' in urole or 'SuperAdmin' in urole)) %}<tr>
 <td><b>{{ u.username }}</b></td>
-<td>{% if locked %}{{ u.full_name or '' }}<br><span class="muted">{{ (u.roles or 'View only').replace(',', ', ') }}</span>{% else %}
+<td>{% if locked %}{{ u.full_name or '' }}{% if u.email %}<br><span class="muted">{{ u.email }}</span>{% endif %}<br><span class="muted">{{ (u.roles or 'View only').replace(',', ', ') }}</span>{% else %}
 <form method="post" style="min-width:330px"><input type="hidden" name="action" value="roles"><input type="hidden" name="user_id" value="{{ u.id }}">
 <input name="full_name" value="{{ u.full_name or '' }}" placeholder="Full name" style="margin-bottom:6px">
+<input name="email" type="email" value="{{ u.email or '' }}" placeholder="Email (optional)" maxlength="120" style="margin-bottom:6px">
 <div style="display:flex;flex-wrap:wrap;gap:4px 14px">{% for r in assignable %}<label style="display:inline-flex;align-items:center;gap:5px;font-weight:400;font-size:13px;margin:0"><input type="checkbox" name="roles" value="{{ r }}" {% if r in urole %}checked{% endif %}>{{ r }}</label>{% endfor %}</div>
 <button class="secondary" style="margin-top:6px;padding:6px 10px">Save</button></form>{% endif %}</td>
 <td>{{ 'Active' if u.active else 'Deactivated' }}</td>

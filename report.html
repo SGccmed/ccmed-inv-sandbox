@@ -1,13 +1,14 @@
-{# Eval report (v1.23): mode 'edit' is the Eval report tab of a repair ticket; mode 'print' is the printable page
-   (logo at the top and as a watermark, technician in the header, page footer; the browser's Print -> Save as PDF
-   makes the PDF). See reports.py. #}
+{# Repair report (v1.23; laid out like the office's Probe Repair Quotation since v1.25). Modes: 'edit' = the Eval
+   report tab of a repair ticket, 'quick' = + New repair quote (a ticket and its report from one form), 'print' = the
+   printable page (logo at the top and as a watermark, purple section bars, page footer; the browser's
+   Print -> Save as PDF makes the PDF). See reports.py. #}
 {% if mode == 'print' %}
 <!doctype html>
 <html lang="en" data-theme-off>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Eval report {{ r.inventory_code or r.rma }} · {{ r.customer }}</title>
+    <title>{{ title }} {{ r.inventory_code or r.rma }} · {{ r.customer }}</title>
     <style>
       /* Printed pages: letter size; every page gets the footer (ticket + technician left, page numbers right). */
       @page {
@@ -138,12 +139,12 @@
         justify-content: space-between;
         align-items: flex-end;
         gap: 20px;
-        border-bottom: 3px solid #6a4694;
-        padding-bottom: 12px;
-        margin-bottom: 16px
+        border-bottom: 3px solid #7030a0;
+        padding-bottom: 10px;
+        margin-bottom: 10px
       }
       header img {
-        width: 2.4in;
+        width: 2.1in;
         display: block
       }
       header .title {
@@ -268,6 +269,111 @@
         font-size: 9px;
         color: #6b7280
       }
+      /* ---- v1.25: the office quote sheet's layout ---- */
+      header h1 {
+        text-transform: uppercase;
+        color: #7030a0
+      }
+      .bar {
+        background: #7030a0;
+        color: #ffffff;
+        font-weight: 700;
+        letter-spacing: .6px;
+        text-transform: uppercase;
+        font-size: 11.5px;
+        padding: 3px 9px;
+        margin: 9px 0 5px;
+        break-after: avoid
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 22px
+      }
+      .kv {
+        display: flex;
+        gap: 8px;
+        padding: 2px 0;
+        border-bottom: 1px solid #eef0f3
+      }
+      .kv span {
+        color: #66717d;
+        min-width: 1in;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: .3px;
+        padding-top: 1px
+      }
+      .kv b {
+        font-weight: 600;
+        overflow-wrap: anywhere
+      }
+      .money {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 0 22px
+      }
+      .money .big b {
+        font-size: 16px
+      }
+      table.insp {
+        width: 100%;
+        border-collapse: collapse
+      }
+      table.insp th {
+        background: #f2ecf7;
+        color: #7030a0;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: .3px;
+        text-align: left;
+        padding: 4px 8px;
+        border: 1px solid #e0d4ea
+      }
+      table.insp td {
+        border: 1px solid #d9dde3;
+        padding: 3px 8px;
+        vertical-align: top
+      }
+      table.insp td.c {
+        text-align: center;
+        width: .55in;
+        font-size: 15px;
+        line-height: 1
+      }
+      .ok {
+        color: #1f7a45
+      }
+      .bad {
+        color: #b3261e
+      }
+      .approve {
+        border: 1px solid #d9dde3;
+        border-left: 4px solid #7030a0;
+        padding: 7px 12px;
+        margin-top: 8px;
+        break-inside: avoid
+      }
+      .approve p {
+        margin: 0 0 4px
+      }
+      .addr {
+        text-align: center;
+        color: #66717d;
+        font-size: 11px;
+        margin-top: 14px
+      }
+      .page2 {
+        break-before: page
+      }
+      .hist {
+        margin: 0;
+        padding-left: 16px
+      }
+      .small {
+        color: #66717d;
+        font-size: 11.5px
+      }
       @media print {
         body {
           background: #ffffff
@@ -296,7 +402,7 @@
       <button type="button" onclick="window.print()">Print / Save as PDF</button>
       <a class="plain" href="/repairs/{{ r.id }}/report">← Back to the report</a>
       {% if can('view_cost') %}
-        {% if include_quote %}<a class="plain" href="?">Hide the quote</a>{% else %}<a class="plain" href="?quote=1">Include the quote</a>{% endif %}
+        {% if include_quote %}<a class="plain" href="?quote=0">Hide the quote</a>{% else %}<a class="plain" href="?quote=1">Include the quote</a>{% endif %}
       {% endif %}
       <span>In the print window, choose <b>Save as PDF</b> as the printer to get a PDF for the customer.</span>
     </div>
@@ -307,94 +413,139 @@
         <header>
           <img src="/assets/ccmed-logo.svg" alt="CC Medical">
           <div class="title">
-            <h1>Evaluation Report</h1>
-            <div>{% if status == 'Draft' %}<span class="tag draft">DRAFT</span> · {% endif %}<b>{{ r.inventory_code or ('Ticket #' ~ r.id) }}</b> · RMA {{ r.rma }}{% if r.warranty %} · <span class="tag">Warranty</span>{% endif %}</div>
-            <div>Report date: {{ report_date|day }}</div>
-            <div>Technician: <b>{{ tech_name or '—' }}</b></div>
+            <h1>{{ title }}</h1>
+            <div>{% if status == 'Draft' %}<span class="tag draft">DRAFT</span> · {% endif %}<b>{{ r.inventory_code or ('Ticket #' ~ r.id) }}</b> · Repair # {{ r.rma }}{% if r.warranty %} · <span class="tag">Warranty</span>{% endif %}</div>
+            <div>Date: {{ report_date|day }} · Technician: <b>{{ tech_name or '—' }}</b></div>
           </div>
         </header>
 
-        <div class="facts">
-          <div><span>Customer</span><b>{{ r.customer }}{% if r.client_code %} ({{ r.client_code }}){% endif %}</b></div>
-          <div><span>Manufacturer</span><b>{{ r.manufacturer or '—' }}</b></div>
-          <div><span>Serial number</span><b>{{ r.serial or '—' }}</b></div>
-          <div><span>Received</span><b>{{ r.received_date|day }}</b></div>
-          <div><span>Model</span><b>{{ r.model or '—' }}</b></div>
-          <div><span>Part number</span><b>{{ r.part_number or '—' }}</b></div>
+        <div class="bar">Customer</div>
+        <div class="grid2 facts-sheet">
+          <div class="kv"><span>Company</span><b>{{ r.customer }}</b></div>
+          <div class="kv"><span>Repair number</span><b>{{ r.rma }}</b></div>
+          <div class="kv"><span>Address</span><b>{{ (client.shipping_address or client.billing_address) if client and (client.shipping_address or client.billing_address) else '—' }}</b></div>
+          <div class="kv"><span>P.O. #</span><b>{{ rep.po_number if rep and rep.po_number else 'N/A' }}</b></div>
+          <div class="kv"><span>Contact</span><b>{% if contact %}{{ contact.name }}{% if contact.title %} ({{ contact.title }}){% endif %}{% else %}—{% endif %}</b></div>
+          <div class="kv"><span>Date</span><b>{{ report_date|day }}</b></div>
+          <div class="kv"><span>Email</span><b>{{ (contact.email if contact and contact.email else (client.email if client and client.email else '—')) }}</b></div>
+          <div class="kv"><span>Received</span><b>{{ r.received_date|day }}</b></div>
         </div>
-        {% if contact or prior %}
-          <div class="meta">
-            {% if contact %}<div>Attention: <b>{{ contact.name }}</b>{% if contact.title %}, {{ contact.title }}{% endif %}</div>{% endif %}
-            {% if prior %}<div>Previous repairs on this serial:
-              {% for x in prior %}<b>{{ x.inventory_code or x.rma }}</b> ({{ x.resolution or x.stage }}, {{ (x.completed_at|day) if x.completed_at else (x.received_date|day) }}){% if not loop.last %}; {% endif %}{% endfor %}</div>{% endif %}
-          </div>
+
+        <div class="bar">Part information</div>
+        <div class="grid2">
+          <div class="kv"><span>Part number</span><b>{{ r.part_number or '—' }}</b></div>
+          <div class="kv"><span>Description</span><b>{{ product.display_name if product else ((r.manufacturer or '') ~ ' ' ~ (r.model or '')).strip() or '—' }}</b></div>
+          <div class="kv"><span>Serial number</span><b>{{ r.serial or '—' }}</b></div>
+          <div class="kv"><span>Manufacturer</span><b>{{ r.manufacturer or '—' }}</b></div>
+        </div>
+
+        <section>
+          <div class="bar">Reported problem</div>
+          {% if problem %}<div class="text">{{ problem|rich }}</div>{% else %}<p class="empty">Nothing reported.</p>{% endif %}
+        </section>
+
+        {% if rtype == 'checklist' %}
+          <section>
+            <div class="bar">Inspection</div>
+            <table class="insp">
+              <tr><th>Inspection</th><th>Pass</th><th>Fail</th><th>Findings</th></tr>
+              {% for row in checklist if not row.extra or row.item or row.note or row.result %}
+                <tr>
+                  <td>{{ row.item }}</td>
+                  <td class="c">{% if row.result == 'pass' %}<span class="ok">✔</span>{% endif %}</td>
+                  <td class="c">{% if row.result == 'fail' %}<span class="bad">✘</span>{% endif %}</td>
+                  <td>{{ row.note }}</td>
+                </tr>
+              {% endfor %}
+            </table>
+          </section>
+        {% else %}
+          <section>
+            <div class="bar">Findings</div>
+            {% if rep and rep.findings %}<div class="text">{{ rep.findings|rich }}</div>{% else %}<p class="empty">No findings written yet.</p>{% endif %}
+          </section>
         {% endif %}
 
         <section>
-          <h2>Recommendation</h2>
-          {% if rep and rep.recommendation %}
-            <div class="text lead">{{ rep.recommendation|rich }}</div>
-          {% else %}
-            <p class="empty">No recommendation written yet.</p>
-          {% endif %}
-          {% if include_quote %}
-            <div class="estimate">
-              <div><span>Estimate</span><b>{% if r.warranty %}$0.00 (warranty){% elif r.quoted_price is not none %}{{ '${:,.2f}'.format(r.quoted_price) }}{% else %}To follow{% endif %}</b></div>
-              {% if r.estimate_number %}<div><span>QuickBooks estimate #</span><b>{{ r.estimate_number }}</b></div>{% endif %}
-              <div><span>Valid for</span><b>30 days</b></div>
+          <div class="bar">Service options</div>
+          {% if rep and rep.recommendation %}<div class="text">{{ rep.recommendation|rich }}</div>{% else %}<p class="empty">No service options written yet.</p>{% endif %}
+          {% if not include_quote and rep and rep.ship_date %}<p class="small">Estimated ship date: <b>{{ rep.ship_date|day }}</b></p>{% endif %}
+        </section>
+
+        {% if include_quote %}
+          <section class="estimate-block">
+            <div class="bar">Quote</div>
+            <div class="money">
+              <div class="kv big"><span>Cost estimate</span><b>{% if r.warranty %}$0.00 (warranty){% elif r.quoted_price is not none %}{{ '${:,.2f}'.format(r.quoted_price) }}{% else %}To follow{% endif %}</b></div>
+              <div class="kv"><span>Terms</span><b>{{ terms or '—' }}</b></div>
+              <div class="kv"><span>Est. ship date</span><b>{{ rep.ship_date|day if rep and rep.ship_date else '—' }}</b></div>
             </div>
-          {% endif %}
-        </section>
-
-        <section>
-          <h2>Reported problem</h2>
-          {% if problem %}
-            <div class="text">{{ problem|rich }}</div>
-          {% else %}
-            <p class="empty">Nothing reported.</p>
-          {% endif %}
-          {% if groups.customer %}
-            <div class="photos">
-              {% for p in groups.customer %}
-                <figure>
-                  <img src="/repairs/report-photo/{{ p.id }}" alt="{{ p.caption or 'Customer image ' ~ loop.index }}">
-                  <figcaption>{{ p.caption or 'Customer-supplied image' }}</figcaption>
-                </figure>
-              {% endfor %}
-            </div>
-          {% endif %}
-        </section>
-
-        <section>
-          <h2>Findings</h2>
-          {% if rep and rep.findings %}
-            <div class="text">{{ rep.findings|rich }}</div>
-          {% else %}
-            <p class="empty">No findings written yet.</p>
-          {% endif %}
-        </section>
-
-        {% if groups.testing %}
-          <section>
-            <h2>Photos of testing</h2>
-            <div class="photos">
-              {% for p in groups.testing %}
-                <figure>
-                  <img src="/repairs/report-photo/{{ p.id }}" alt="{{ p.caption or 'Testing photo ' ~ loop.index }}">
-                  {% if p.caption %}<figcaption>{{ p.caption }}</figcaption>{% endif %}
-                </figure>
-              {% endfor %}
+            <p class="small" style="margin:3px 0 0">{% if r.estimate_number %}QuickBooks estimate {{ r.estimate_number }} · {% endif %}Valid for 30 days</p>
+            <div class="approve">
+              <p>Your signature below authorizes CC Medical to proceed with the repair.</p>
+              <p>{% if send_to %}Please sign and email to: <b>{{ send_to|join('; ') }}</b>{% else %}Please sign and return to CC Medical.{% endif %}</p>
+              <div class="sign" style="margin-top:16px">
+                <div>Approved by (print and sign)</div>
+                <div style="flex:.5">Date</div>
+              </div>
             </div>
           </section>
         {% endif %}
 
-        <div class="sign">
-          <div>Evaluated by: {{ tech_name or '' }}</div>
-          <div>Date: {{ report_date|day }}</div>
-        </div>
+        {% set has_page2 = groups.customer or groups.testing or prior %}
+        {% if not has_page2 %}
+          <div class="sign">
+            <div>Evaluated by: {{ tech_name or '' }}</div>
+            <div>Date: {{ report_date|day }}</div>
+          </div>
+        {% endif %}
+        <div class="addr">{{ company_line }}</div>
+
+        {% if has_page2 %}
+          <div class="page2">
+            {% if groups.customer %}
+              <section>
+                <div class="bar">Customer-supplied images</div>
+                <div class="photos">
+                  {% for p in groups.customer %}
+                    <figure>
+                      <img src="/repairs/report-photo/{{ p.id }}" alt="{{ p.caption or 'Customer image ' ~ loop.index }}">
+                      <figcaption>{{ p.caption or 'Customer-supplied image' }}</figcaption>
+                    </figure>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+            {% if groups.testing %}
+              <section>
+                <div class="bar">Photos of testing</div>
+                <div class="photos">
+                  {% for p in groups.testing %}
+                    <figure>
+                      <img src="/repairs/report-photo/{{ p.id }}" alt="{{ p.caption or 'Testing photo ' ~ loop.index }}">
+                      {% if p.caption %}<figcaption>{{ p.caption }}</figcaption>{% endif %}
+                    </figure>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
+            {% if prior %}
+              <section>
+                <div class="bar">Previous repairs on this serial</div>
+                <ul class="hist">
+                  {% for x in prior %}<li><b>{{ x.inventory_code or x.rma }}</b> · {{ x.rma }} · {{ x.resolution or x.stage }} · {{ (x.completed_at|day) if x.completed_at else (x.received_date|day) }}</li>{% endfor %}
+                </ul>
+              </section>
+            {% endif %}
+            <div class="sign">
+              <div>Evaluated by: {{ tech_name or '' }}</div>
+              <div>Date: {{ report_date|day }}</div>
+            </div>
+          </div>
+        {% endif %}
       </div>
       <div class="pagefoot">
-        <span>CC Medical · Evaluation report {{ r.inventory_code or r.rma }} · Technician: {{ tech_name or '—' }}</span>
+        <span>CC Medical · {{ title }} {{ r.inventory_code or r.rma }} · Technician: {{ tech_name or '—' }}</span>
         <span>Page 1</span>
       </div>
     </div>
@@ -406,7 +557,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>CC Medical | Eval report {{ r.inventory_code or r.rma }}</title>
+    <title>CC Medical | {{ 'New repair quote' if mode == 'quick' else 'Eval report ' ~ (r.inventory_code or r.rma) }}</title>
     <style>
       * {
         box-sizing: border-box
@@ -509,6 +660,9 @@
         letter-spacing: .5px;
         color: #8696a5
       }
+      .info div {
+        overflow-wrap: anywhere
+      }
       .info .wide {
         grid-column: 1/-1
       }
@@ -607,155 +761,440 @@
           grid-template-columns: 1fr 1fr
         }
       }
+      /* ---- v1.25 ---- */
+      .fields.three {
+        grid-template-columns: 1fr 1fr 1fr
+      }
+      .seg {
+        display: inline-flex;
+        border: 1px solid #cdd9e4;
+        border-radius: 8px;
+        overflow: hidden
+      }
+      .seg label {
+        margin: 0;
+        cursor: pointer
+      }
+      .seg input {
+        position: absolute;
+        opacity: 0;
+        width: 1px
+      }
+      .seg span {
+        display: block;
+        padding: 8px 15px;
+        font-weight: 600;
+        font-size: 13px;
+        color: #3d5c76;
+        background: #ffffff
+      }
+      .seg input:checked + span {
+        background: #245d86;
+        color: #ffffff
+      }
+      .seg input:focus-visible + span {
+        outline: 2px solid #245d86;
+        outline-offset: -3px
+      }
+      .mailrow {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap
+      }
+      .mailrow > input {
+        flex: 1;
+        min-width: 260px;
+        width: auto
+      }
+      label.check,
+      label.radio {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        font-weight: 600;
+        font-size: 13px;
+        margin: 0 12px 0 0;
+        white-space: nowrap
+      }
+      label.check input,
+      label.radio input {
+        width: auto
+      }
+      .pill {
+        display: inline-block;
+        background: #e7f0f6;
+        color: #245d86;
+        border-radius: 12px;
+        padding: 2px 9px;
+        font-weight: 600;
+        font-size: 12px
+      }
+      table.ck {
+        width: 100%;
+        border-collapse: collapse
+      }
+      table.ck th {
+        font-size: 11px;
+        text-transform: uppercase;
+        color: #667a8e;
+        text-align: left;
+        padding: 6px;
+        background: #f7f9fc
+      }
+      table.ck td {
+        border-top: 1px solid #eef2f6;
+        padding: 6px;
+        vertical-align: middle
+      }
+      .salesonly {
+        border: 1px dashed #e2875a;
+        background: #fffaf6
+      }
+      .salesonly .who {
+        float: right;
+        font-size: 11px;
+        color: #b5612f;
+        font-weight: 700;
+        text-transform: uppercase
+      }
+      .qrow {
+        display: grid;
+        grid-template-columns: auto 1fr 1fr;
+        gap: 14px;
+        align-items: start
+      }
+      .qrow label.check {
+        margin-top: 30px
+      }
+      @media(max-width:800px) {
+        .fields.three,
+        .qrow {
+          grid-template-columns: 1fr
+        }
+        .qrow label.check {
+          margin-top: 0
+        }
+      }
     </style>
   </head>
   <body>
     <!--sidebar-->
-    <header class="top">Customer Repairs / Eval report</header>
+    {% macro photo_group(kind, label, group, max_photos, where) %}
+      <div class="field wide">
+        <label>{{ label }} <span class="muted">(up to {{ max_photos }}; {{ where }})</span></label>
+        {% if group %}
+          <div class="photos">
+            {% for p in group %}
+              <div class="photo">
+                <img src="/repairs/report-photo/{{ p.id }}" alt="Photo {{ loop.index }}">
+                <input name="caption_{{ p.id }}" value="{{ p.caption or '' }}" maxlength="200" placeholder="Caption (optional)">
+                <label><input type="checkbox" name="remove_photo" value="{{ p.id }}"> Remove</label>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% if group|length < max_photos %}
+          <input type="file" name="photos_{{ kind }}" accept="image/*" multiple data-photo-input data-kind="{{ kind }}" data-room="{{ max_photos - group|length }}" style="margin-top:10px">
+          <div class="hint">Shrunk before upload (phone photos included). After picking, add a caption for each below.</div>
+          <div data-new-captions="{{ kind }}"></div>
+        {% else %}
+          <div class="hint">This group has {{ max_photos }} photos. Tick Remove on one to make room.</div>
+        {% endif %}
+      </div>
+    {% endmacro %}
+    <header class="top">Customer Repairs / {{ 'New repair quote' if mode == 'quick' else 'Eval report' }}</header>
     <main class="content">
       {% with messages=get_flashed_messages() %}
         {% for m in messages %}
           <div class="notice" data-flash>{{ m }}</div>
         {% endfor %}
       {% endwith %}
-      <div class="head">
-        <div>
-          <h1>{{ r.inventory_code or 'Legacy #' ~ r.id }} · {{ r.manufacturer or '' }} {{ r.model or '' }}</h1>
-          <div class="muted">RMA {{ r.rma }} · {{ r.customer }} · {{ r.stage }}</div>
-        </div>
-        <form action="/repairs/{{ r.id }}/report/print" target="_blank" style="display:flex;gap:10px;align-items:center;margin:0">
-          {% if can('view_cost') %}<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:0"><input type="checkbox" name="quote" value="1" style="width:auto"> Include the quote</label>{% endif %}
-          <button>Preview &amp; print / PDF</button>
-        </form>
-      </div>
-      <div class="tabs">
-        <a href="/repairs/{{ r.id }}">Ticket</a>
-        <a href="/repairs/{{ r.id }}/report" class="on">Eval report</a>
-      </div>
 
-      <div class="panel">
-        <h2>From the ticket</h2>
-        <div class="info">
-          <div><b>Customer</b>{{ r.customer }}{% if r.client_code %} ({{ r.client_code }}){% endif %}</div>
-          <div><b>Ticket · RMA</b>{{ r.inventory_code or ('#' ~ r.id) }} · {{ r.rma }}</div>
-          <div><b>Received</b>{{ r.received_date|day }}</div>
-          <div><b>Warranty</b>{{ 'Yes' if r.warranty else 'No' }}</div>
-          <div><b>Manufacturer</b>{{ r.manufacturer or '—' }}</div>
-          <div><b>Model</b>{{ r.model or '—' }}</div>
-          <div><b>Serial</b>{{ r.serial or '—' }}</div>
-          <div><b>Part number</b>{{ r.part_number or '—' }}</div>
-        </div>
-        <div class="hint">These come from the ticket and print at the top of the report. To correct one, change it on the Ticket tab.</div>
-      </div>
-
-      {# v1.23: Draft -> Final -> Sent. Sales and Admins move it on; Admins can reopen a final report. #}
-      {% if rep %}
-        <div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      {% if mode == 'quick' %}
+        <div class="head">
           <div>
-            <b>Status: {{ status }}</b>
-            <span class="muted">
-              {% if rep.final_at %} · final {{ rep.final_at|daytime }} by {{ names.get(rep.final_by, rep.final_by) }}{% endif %}
-              {% if rep.sent_at %} · sent to the customer {{ rep.sent_at|daytime }} by {{ names.get(rep.sent_by, rep.sent_by) }}{% endif %}
-              {% if status == 'Draft' %} · prints with DRAFT on it until Sales or an Admin marks it final{% endif %}
-            </span>
+            <h1>New repair quote</h1>
+            <div class="muted">One form: it opens the repair ticket (at Eval Complete) and writes its report, ready to print.</div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            {% if can_release and status == 'Draft' %}
-              <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="final"><button>Mark final</button></form>
-            {% endif %}
-            {% if can_release and status in ('Draft', 'Final') %}
-              <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="sent"><button class="btn secondary">Sent to customer</button></form>
-            {% endif %}
-            {% if status != 'Draft' and g.user and ('Admin' in (g.user.roles or '')) %}
-              <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="reopen"><button class="btn secondary">Reopen as draft</button></form>
-            {% endif %}
-          </div>
+          <a href="/repairs">← Repair queue</a>
         </div>
+      {% else %}
+        <div class="head">
+          <div>
+            <h1>{{ r.inventory_code or 'Legacy #' ~ r.id }} · {{ r.manufacturer or '' }} {{ r.model or '' }}</h1>
+            <div class="muted">RMA {{ r.rma }} · {{ r.customer }} · {{ r.stage }}</div>
+          </div>
+          <form action="/repairs/{{ r.id }}/report/print" target="_blank" style="display:flex;gap:10px;align-items:center;margin:0">
+            {% if can('view_cost') and not (rep and rep.include_quote) %}<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:0"><input type="checkbox" name="quote" value="1" style="width:auto"> Include the quote</label>{% endif %}
+            <button>Preview &amp; print / PDF</button>
+          </form>
+        </div>
+        <div class="tabs">
+          <a href="/repairs/{{ r.id }}">Ticket</a>
+          <a href="/repairs/{{ r.id }}/report" class="on">Eval report</a>
+        </div>
+
+        <div class="panel">
+          <h2>From the ticket and the customer record</h2>
+          <div class="info">
+            <div><b>Company</b>{{ r.customer }}{% if r.client_code %} ({{ r.client_code }}){% endif %}</div>
+            <div><b>Repair # (RMA) · Ticket</b>{{ r.rma }} · {{ r.inventory_code or ('#' ~ r.id) }}</div>
+            <div><b>Contact</b>{% if contact %}{{ contact.name }}{% if contact.title %} ({{ contact.title }}){% endif %}{% else %}—{% endif %}</div>
+            <div><b>Email</b>{{ (contact.email if contact and contact.email else (client.email if client and client.email else '—')) }}</div>
+            <div class="wide"><b>Address</b>{{ (client.shipping_address or client.billing_address) if client and (client.shipping_address or client.billing_address) else '—' }}</div>
+            <div><b>Part number</b>{{ r.part_number or '—' }}</div>
+            <div><b>Description</b>{{ product.display_name if product else ((r.manufacturer or '') ~ ' ' ~ (r.model or '')) }}</div>
+            <div><b>Serial</b>{{ r.serial or '—' }}</div>
+            <div><b>Manufacturer</b>{{ r.manufacturer or '—' }}</div>
+            <div><b>Received</b>{{ r.received_date|day }}</div>
+            <div><b>Warranty</b>{{ 'Yes' if r.warranty else 'No' }}</div>
+          </div>
+          <div class="hint">These print on the report. To correct one, change it on the Ticket tab or the customer's record.</div>
+        </div>
+
+        {# v1.23: Draft -> Final -> Sent. Sales and Admins move it on; Admins can reopen a final report. #}
+        {% if rep %}
+          <div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+            <div>
+              <b>Status: {{ status }}</b>
+              <span class="muted">
+                {% if rep.final_at %} · final {{ rep.final_at|daytime }} by {{ names.get(rep.final_by, rep.final_by) }}{% endif %}
+                {% if rep.sent_at %} · sent to the customer {{ rep.sent_at|daytime }} by {{ names.get(rep.sent_by, rep.sent_by) }}{% endif %}
+                {% if status == 'Draft' %} · prints with DRAFT on it until Sales or an Admin marks it final{% endif %}
+              </span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              {% if can_release and status == 'Draft' %}
+                <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="final"><button>Mark final</button></form>
+              {% endif %}
+              {% if can_release and status in ('Draft', 'Final') %}
+                <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="sent"><button class="btn secondary">Sent to customer</button></form>
+              {% endif %}
+              {% if status != 'Draft' and g.user and ('Admin' in (g.user.roles or '')) %}
+                <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="reopen"><button class="btn secondary">Reopen as draft</button></form>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
       {% endif %}
 
-      {% if can_edit %}
-        <form method="post" action="/repairs/{{ r.id }}/report" enctype="multipart/form-data" class="panel" data-unsaved id="report-form">
-          <h2>Report {% if rep %}<span class="muted">· last saved {{ rep.updated_at|daytime }} by {{ names.get(rep.updated_by, rep.updated_by) }}</span>{% endif %}</h2>
-          <div class="fields">
-            <div class="field">
-              <label>Technician</label>
-              <select name="technician">
-                <option value="">—</option>
-                {% for t in techs %}
-                  <option value="{{ t.username }}" {% if t.username == tech %}selected{% endif %}>{{ t.name }}</option>
-                {% endfor %}
-              </select>
-            </div>
-            <div class="field">
-              <label>Report date</label>
-              <input type="date" name="report_date" value="{{ report_date }}">
-            </div>
-            <div class="field wide">
-              <label>Recommendation <span class="muted">(prints first)</span></label>
-              <textarea name="recommendation" data-rich placeholder="Repair, replace or not repairable; parts needed; rough turnaround.">{{ (rep.recommendation if rep else '')|editor_value }}</textarea>
-            </div>
-            <div class="field wide">
-              <label>Reported problem</label>
-              <textarea name="reported_problem" data-rich placeholder="What the customer reported.">{{ problem|editor_value }}</textarea>
-              {% if not rep or rep.reported_problem is none %}<div class="hint">Started from the ticket's intake notes; edit it for the customer if needed.</div>{% endif %}
-            </div>
-                <div class="field wide">
-                  {% set kind, label, group = 'customer', kinds.customer, groups.customer %}
-                  <label>{{ label }} <span class="muted">(up to {{ max_photos }}; print with the reported problem)</span></label>
-                  {% if group %}
-                    <div class="photos">
-                      {% for p in group %}
-                        <div class="photo">
-                          <img src="/repairs/report-photo/{{ p.id }}" alt="Photo {{ loop.index }}">
-                          <input name="caption_{{ p.id }}" value="{{ p.caption or '' }}" maxlength="200" placeholder="Caption (optional)">
-                          <label><input type="checkbox" name="remove_photo" value="{{ p.id }}"> Remove</label>
-                        </div>
-                      {% endfor %}
-                    </div>
-                  {% endif %}
-                  {% if group|length < max_photos %}
-                    <input type="file" name="photos_{{ kind }}" accept="image/*" multiple data-photo-input data-kind="{{ kind }}" data-room="{{ max_photos - group|length }}" style="margin-top:10px">
-                    <div class="hint">Shrunk before upload (phone photos included). After picking, add a caption for each below.</div>
-                    <div data-new-captions="{{ kind }}"></div>
-                  {% else %}
-                    <div class="hint">This group has {{ max_photos }} photos. Tick Remove on one to make room.</div>
-                  {% endif %}
+      {% if mode == 'quick' or can_edit %}
+        <form method="post" action="{{ '/repairs/quote/new' if mode == 'quick' else '/repairs/' ~ r.id ~ '/report' }}" enctype="multipart/form-data" data-unsaved id="report-form">
+          {% if mode == 'quick' %}
+            <div class="panel">
+              <h2>Customer and equipment</h2>
+              <div class="fields three">
+                <div class="field">
+                  <label>Customer *</label>
+                  <input name="customer" required data-combo="customers" data-strict value="{{ fv.customer or '' }}" placeholder="Start typing a customer name or CL- number" autocomplete="off">
+                  <div class="hint">Address, contact and terms come from the customer's record.</div>
                 </div>
-            <div class="field wide">
-              <label>Findings</label>
-              <textarea name="findings" data-rich placeholder="What was tested and what was found: elements, lens, cable, strain relief, connector, housing, image test.">{{ findings|editor_value }}</textarea>
-              {% if not rep and findings %}<div class="hint">Started from the ticket's eval summary.</div>{% endif %}
+                <div class="field">
+                  <label>Manufacturer</label>
+                  <input name="manufacturer" value="{{ fv.manufacturer or '' }}" data-combo="dl-manufacturers" data-strict autocomplete="off" placeholder="Pick a manufacturer">
+                </div>
+                <div class="field">
+                  <label>Model *</label>
+                  <input name="model" required value="{{ fv.model or '' }}" data-combo="dl-products" placeholder="Pick or type, e.g. C1-6-D">
+                </div>
+                <div class="field">
+                  <label>Part number</label>
+                  <input name="part_number" value="{{ fv.part_number or '' }}" placeholder="OEM part number, if known">
+                </div>
+                <div class="field">
+                  <label>Serial number</label>
+                  <input name="serial" value="{{ fv.serial or '' }}" placeholder="As printed on the unit">
+                </div>
+                <div class="field">
+                  <label>RMA (repair number)</label>
+                  <input name="rma" value="{{ fv.rma or '' }}" maxlength="100" placeholder="Leave blank for the next one">
+                </div>
+                <div class="field">
+                  <label>Date received</label>
+                  <input type="date" name="received_date" value="{{ fv.received_date or today }}">
+                </div>
+              </div>
             </div>
-            <div class="field wide">
-              {% set kind, label, group = 'testing', kinds.testing, groups.testing %}
-              <label>{{ label }} <span class="muted">(up to {{ max_photos }}; print after the findings)</span></label>
-              {% if group %}
-                    <div class="photos">
-                      {% for p in group %}
-                        <div class="photo">
-                          <img src="/repairs/report-photo/{{ p.id }}" alt="Photo {{ loop.index }}">
-                          <input name="caption_{{ p.id }}" value="{{ p.caption or '' }}" maxlength="200" placeholder="Caption (optional)">
-                          <label><input type="checkbox" name="remove_photo" value="{{ p.id }}"> Remove</label>
-                        </div>
-                      {% endfor %}
-                    </div>
-                  {% endif %}
-                  {% if group|length < max_photos %}
-                    <input type="file" name="photos_{{ kind }}" accept="image/*" multiple data-photo-input data-kind="{{ kind }}" data-room="{{ max_photos - group|length }}" style="margin-top:10px">
-                    <div class="hint">Shrunk before upload (phone photos included). After picking, add a caption for each below.</div>
-                    <div data-new-captions="{{ kind }}"></div>
-                  {% else %}
-                    <div class="hint">This group has {{ max_photos }} photos. Tick Remove on one to make room.</div>
-                  {% endif %}
+          {% endif %}
+
+          <div class="panel">
+            <h2>Report {% if rep %}<span class="muted">· last saved {{ rep.updated_at|daytime }} by {{ names.get(rep.updated_by, rep.updated_by) }}</span>{% endif %}</h2>
+            <div class="field">
+              <label>Report type</label>
+              <div class="seg" role="radiogroup">
+                {% for key, label in report_types.items() %}
+                  <label><input type="radio" name="report_type" value="{{ key }}" {% if rtype == key %}checked{% endif %}><span>{{ label }}</span></label>
+                {% endfor %}
+              </div>
+              <div class="hint">Checklist = the office sheet's Pass / Fail table. Findings = one write-up box (systems, parts, anything the checklist doesn't fit). Switching keeps what you typed.</div>
+            </div>
+            <div class="fields three" style="margin-top:14px">
+              <div class="field">
+                <label>Technician</label>
+                <select name="technician">
+                  <option value="">—</option>
+                  {% for t in techs %}
+                    <option value="{{ t.username }}" {% if t.username == tech %}selected{% endif %}>{{ t.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label>Report date</label>
+                <input type="date" name="report_date" value="{{ report_date }}">
+              </div>
+              <div class="field">
+                <label>P.O. #</label>
+                <input name="po_number" maxlength="60" value="{{ (fv.po_number if mode == 'quick' else (rep.po_number if rep else '')) or '' }}" placeholder="Customer's PO, if any">
+                <div class="hint">Blank prints "N/A".</div>
+              </div>
+            </div>
+            <div class="field" style="margin-top:14px">
+              <label>Signed quote goes back to</label>
+              <div class="mailrow">
+                {% if my_email %}
+                  <label class="check"><input type="checkbox" name="send_to_me" value="1" {% if send_me %}checked{% endif %}> Use my email <span class="pill">{{ my_email }}</span></label>
+                {% else %}
+                  <span class="muted">No email on your account yet: <a href="/account/email?next={{ request.path|urlencode }}">add one</a> to use it here.</span>
+                {% endif %}
+                <input name="send_to_other" value="{{ send_other }}" maxlength="400" placeholder="or enter email(s) separated by ;  e.g. repair@company.com; sales@company.com">
+              </div>
+              <div class="hint">Printed as "Please sign and email to: …". Shared addresses (repair@, sales@, admin@) keep people's names off the quote.</div>
             </div>
           </div>
+
+          <div class="panel">
+            <h2>Reported problem</h2>
+            <textarea name="reported_problem" data-rich placeholder="What the customer reported.">{{ problem|editor_value }}</textarea>
+            {% if mode == 'edit' and (not rep or rep.reported_problem is none) %}<div class="hint">Started from the ticket's intake notes; edit it for the customer if needed.</div>{% endif %}
+            {% if mode == 'edit' %}
+              <div class="fields">{{ photo_group('customer', kinds.customer, groups.customer, max_photos, 'print on page 2') }}</div>
+            {% else %}
+              <div class="hint">Photos can be added on the report once it's created.</div>
+            {% endif %}
+          </div>
+
+          <div class="panel" data-type-panel="checklist">
+            <h2>Inspection</h2>
+            <table class="ck">
+              <thead><tr><th style="width:28%">Item</th><th style="width:20%">Result</th><th>Findings</th></tr></thead>
+              <tbody>
+                {% set ns = namespace(x=0) %}
+                {% for row in checklist %}
+                  {% if not row.extra %}
+                    <tr>
+                      <td>{{ row.item }}</td>
+                      <td>
+                        <label class="radio"><input type="radio" name="ck_result_{{ loop.index0 }}" value="pass" {% if row.result == 'pass' %}checked{% endif %}> Pass</label>
+                        <label class="radio"><input type="radio" name="ck_result_{{ loop.index0 }}" value="fail" {% if row.result == 'fail' %}checked{% endif %}> Fail</label>
+                      </td>
+                      <td><input name="ck_note_{{ loop.index0 }}" value="{{ row.note }}" maxlength="300" placeholder="What you found"></td>
+                    </tr>
+                  {% endif %}
+                {% endfor %}
+                {% for j in range(max_extra) %}
+                  {% set row = (checklist|selectattr('extra')|list)[j] if j < (checklist|selectattr('extra')|list)|length else none %}
+                  <tr data-extra-row {% if not row and j > 0 %}data-hidden{% endif %}>
+                    <td><input name="ck_item_x{{ j }}" value="{{ row.item if row else '' }}" maxlength="80" placeholder="Extra item, e.g. Element test"></td>
+                    <td>
+                      <label class="radio"><input type="radio" name="ck_result_x{{ j }}" value="pass" {% if row and row.result == 'pass' %}checked{% endif %}> Pass</label>
+                      <label class="radio"><input type="radio" name="ck_result_x{{ j }}" value="fail" {% if row and row.result == 'fail' %}checked{% endif %}> Fail</label>
+                    </td>
+                    <td><input name="ck_note_x{{ j }}" value="{{ row.note if row else '' }}" maxlength="300" placeholder="What you found"></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            <div class="actions" style="margin-top:8px"><button type="button" class="btn secondary" data-add-row>+ Add a row</button><span class="muted">up to {{ max_extra }} extra rows</span></div>
+          </div>
+
+          <div class="panel" data-type-panel="findings">
+            <h2>Findings</h2>
+            <textarea name="findings" data-rich placeholder="What was tested and what was found: elements, lens, cable, strain relief, connector, housing, image test.">{{ findings|editor_value }}</textarea>
+            {% if mode == 'edit' and not rep and findings %}<div class="hint">Started from the ticket's eval summary.</div>{% endif %}
+          </div>
+
+          {% if mode == 'edit' %}
+            <div class="panel">
+              <div class="fields">{{ photo_group('testing', kinds.testing, groups.testing, max_photos, 'print on page 2') }}</div>
+            </div>
+          {% endif %}
+
+          <div class="panel">
+            <h2>Service options</h2>
+            <textarea name="recommendation" data-rich placeholder="Option 1: … Option 2: … (repair, replace or exchange; parts; turnaround).">{{ ((fv.recommendation if mode == 'quick' else (rep.recommendation if rep else '')) or '')|editor_value }}</textarea>
+            <div class="fields" style="margin-top:12px">
+              <div class="field">
+                <label>Estimated ship date</label>
+                <input type="date" name="ship_date" value="{{ (fv.ship_date if mode == 'quick' else (rep.ship_date if rep else '')) or '' }}">
+              </div>
+            </div>
+          </div>
+
+          {% if quote_rights %}
+            <div class="panel salesonly">
+              <span class="who">Sales / Admin only</span>
+              <h2>Quote</h2>
+              <div class="qrow">
+                <label class="check"><input type="checkbox" name="include_quote" value="1" {% if (fv.include_quote if mode == 'quick' else (rep and rep.include_quote)) %}checked{% endif %}> Include the quote</label>
+                <div class="field">
+                  <label>Quote amount ($)</label>
+                  <input name="quoted_price" data-money inputmode="decimal" value="{{ fv.quoted_price if mode == 'quick' else ('%.2f'|format(r.quoted_price) if r.quoted_price is not none else '') }}" placeholder="0.00">
+                  <div class="hint">Prints as Cost estimate; it's the ticket's quoted price.</div>
+                </div>
+                <div class="field">
+                  <label>Total cost ($)</label>
+                  <input name="total_cost" data-money inputmode="decimal" value="{{ fv.total_cost if mode == 'quick' else ('%.2f'|format(rep.total_cost) if rep and rep.total_cost is not none else '') }}" placeholder="{{ '%.2f'|format(costs_so_far) if costs_so_far else '0.00' }}">
+                  <div class="hint">Our cost; never printed.{% if costs_so_far %} Parts + additional on the ticket so far: ${{ '{:,.2f}'.format(costs_so_far) }}.{% endif %}</div>
+                </div>
+              </div>
+              <div class="fields" style="margin-top:12px">
+                <div class="field">
+                  <label>Terms</label>
+                  <select name="terms">
+                    <option value="">—</option>
+                    {% for x in payment_terms %}<option {% if x == terms %}selected{% endif %}>{{ x }}</option>{% endfor %}
+                    {% if terms and terms not in payment_terms %}<option selected>{{ terms }}</option>{% endif %}
+                  </select>
+                  <div class="hint">Starts from the customer's payment terms.</div>
+                </div>
+                <div class="field">
+                  <label>QuickBooks estimate #</label>
+                  <input name="estimate_number" maxlength="60" value="{{ fv.estimate_number if mode == 'quick' else (r.estimate_number or '') }}">
+                </div>
+              </div>
+              <div class="hint">Technicians never see this box or any prices. Without "Include the quote" the print has no Quote section and is titled Repair Evaluation.</div>
+            </div>
+          {% endif %}
+
           <div class="actions">
-            <button>Save report</button>
-            <a class="btn secondary" href="/repairs/{{ r.id }}/report/print" target="_blank">Preview &amp; print / PDF</a>
-            <span class="muted">Save first; the preview shows the saved report.</span>
+            <button>{{ 'Create ticket and report' if mode == 'quick' else 'Save report' }}</button>
+            {% if mode == 'edit' %}
+              <a class="btn secondary" href="/repairs/{{ r.id }}/report/print" target="_blank">Preview &amp; print / PDF</a>
+              <span class="muted">Save first; the preview shows the saved report.</span>
+            {% endif %}
           </div>
         </form>
         <script>
+          // Report type: show the checklist or the findings box (both are kept). Extra checklist rows appear one at a time.
+          (function () {
+            var form = document.getElementById('report-form');
+            function show() {
+              var t = (form.querySelector('[name=report_type]:checked') || {}).value || 'checklist';
+              form.querySelectorAll('[data-type-panel]').forEach(function (p) { p.style.display = p.dataset.typePanel === t ? '' : 'none'; });
+            }
+            form.querySelectorAll('[name=report_type]').forEach(function (r) { r.addEventListener('change', show); });
+            show();
+            var add = form.querySelector('[data-add-row]');
+            function hidden() { return form.querySelectorAll('[data-extra-row][data-hidden]'); }
+            hidden().forEach(function (tr) { tr.style.display = 'none'; });
+            add.addEventListener('click', function () {
+              var next = hidden()[0];
+              if (next) { next.removeAttribute('data-hidden'); next.style.display = ''; next.querySelector('input').focus(); }
+              if (!hidden().length) add.disabled = true;
+            });
+            if (!hidden().length) add.disabled = true;
+          })();
           // Shrink photos in the browser (longest side 1600px, JPEG) so uploads are quick and the database stays small.
           (function () {
             if (!window.DataTransfer) return;
@@ -776,38 +1215,54 @@
               });
             }
             document.querySelectorAll('[data-photo-input]').forEach(function (input) {
-            var room = parseInt(input.dataset.room, 10), kind = input.dataset.kind;
-            var box = document.querySelector('[data-new-captions="' + kind + '"]');
-            input.addEventListener('change', function () {
-              var files = Array.prototype.slice.call(input.files, 0, room);
-              if (input.files.length > room) alert('Only ' + room + ' more photo(s) fit in this group; the first ' + room + ' were kept.');
-              Promise.all(files.map(shrink)).then(function (small) {
-                var dt = new DataTransfer();
-                small.forEach(function (f) { dt.items.add(f); });
-                input.files = dt.files;
-                box.innerHTML = '';
-                small.forEach(function (f) {
-                  var c = document.createElement('input');
-                  c.name = 'new_caption_' + kind; c.maxLength = 200; c.placeholder = 'Caption for ' + f.name + ' (optional)';
-                  c.style.marginTop = '6px';
-                  box.appendChild(c);
+              var room = parseInt(input.dataset.room, 10), kind = input.dataset.kind;
+              var box = document.querySelector('[data-new-captions="' + kind + '"]');
+              input.addEventListener('change', function () {
+                var files = Array.prototype.slice.call(input.files, 0, room);
+                if (input.files.length > room) alert('Only ' + room + ' more photo(s) fit in this group; the first ' + room + ' were kept.');
+                Promise.all(files.map(shrink)).then(function (small) {
+                  var dt = new DataTransfer();
+                  small.forEach(function (f) { dt.items.add(f); });
+                  input.files = dt.files;
+                  box.innerHTML = '';
+                  small.forEach(function (f) {
+                    var c = document.createElement('input');
+                    c.name = 'new_caption_' + kind; c.maxLength = 200; c.placeholder = 'Caption for ' + f.name + ' (optional)';
+                    c.style.marginTop = '6px';
+                    box.appendChild(c);
+                  });
                 });
               });
             });
-            });
           })();
         </script>
+        {% if mode == 'quick' %}
+          <datalist id="dl-products">
+            {% for p in product_options() %}
+              <option value="{{ p.model }}" data-id="{{ p.id }}" data-name="{{ p.display_name }}" data-mfr="{{ p.manufacturer or '' }}" data-type="{{ p.type }}">
+            {% endfor %}
+          </datalist>
+        {% endif %}
       {% else %}
         <div class="panel">
           <h2>Report{% if locked %} <span class="muted">· {{ status }}, locked (an Admin can reopen it)</span>{% endif %}</h2>
           {% if rep %}
-            <p class="muted" style="margin-top:0">Technician: {{ tech_name or '—' }} · Report date {{ report_date|day }}</p>
-            <h3 style="font-size:14px;margin:12px 0 4px">Recommendation</h3>
-            <div class="text">{{ rep.recommendation|rich if rep.recommendation else '—' }}</div>
+            <p class="muted" style="margin-top:0">{{ report_types[rtype] }} · Technician: {{ tech_name or '—' }} · Report date {{ report_date|day }}{% if rep.po_number %} · P.O. {{ rep.po_number }}{% endif %}</p>
             <h3 style="font-size:14px;margin:12px 0 4px">Reported problem</h3>
             <div class="text">{{ problem|rich if problem else '—' }}</div>
-            <h3 style="font-size:14px;margin:12px 0 4px">Findings</h3>
-            <div class="text">{{ rep.findings|rich if rep.findings else '—' }}</div>
+            {% if rtype == 'checklist' %}
+              <h3 style="font-size:14px;margin:12px 0 4px">Inspection</h3>
+              <table class="ck">
+                {% for row in checklist if not row.extra or row.item %}
+                  <tr><td>{{ row.item }}</td><td>{{ row.result|capitalize or '—' }}</td><td>{{ row.note }}</td></tr>
+                {% endfor %}
+              </table>
+            {% else %}
+              <h3 style="font-size:14px;margin:12px 0 4px">Findings</h3>
+              <div class="text">{{ rep.findings|rich if rep.findings else '—' }}</div>
+            {% endif %}
+            <h3 style="font-size:14px;margin:12px 0 4px">Service options</h3>
+            <div class="text">{{ rep.recommendation|rich if rep.recommendation else '—' }}</div>
             {% for kind, label in kinds.items() if groups[kind] %}
               <h3 style="font-size:14px;margin:12px 0 4px">{{ label }}</h3>
               <div class="photos">
@@ -817,7 +1272,7 @@
               </div>
             {% endfor %}
           {% else %}
-            <p class="muted">No eval report yet. Technicians and Admins write it here.</p>
+            <p class="muted">No eval report yet. Technicians, Sales and Admins write it here.</p>
           {% endif %}
         </div>
       {% endif %}
