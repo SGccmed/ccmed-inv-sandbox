@@ -462,6 +462,10 @@
         background: #eef5fb;
         border-color: #bcd3e6
       }
+      .snbox.review {
+        background: #fbebeb;
+        border-color: #efc2c2
+      }
       .history {
         margin-top: 14px
       }
@@ -504,6 +508,16 @@
             <div class="section detail"><a href="/inventory?view={{unit.status|urlencode}}">← Back to
               {{unit.status}}</a>
               <h2>Inventory Record #{{unit.id}}</h2>
+              {% if unit.review_flags %}
+                <div class="snbox review">
+                  <strong>Needs review</strong> (fix these and it leaves the Needs Review list by itself):
+                  <ul>
+                    {% for f in unit.review_flags.split('; ') %}
+                      <li>{{ f }}</li>
+                    {% endfor %}
+                  </ul>
+                </div>
+              {% endif %}
               {% if rel.same_unit %}
                 <div class="snbox same">
                   <strong>Same unit came in as a customer repair</strong> (same serial and product):
@@ -535,7 +549,7 @@
                     ('DOM',unit.dom),
                     ('Condition',unit.condition),
                     ('Notes',unit.notes),
-                    ('Review Flags',unit.review),
+                    ('Review Flags',unit.review_flags or unit.review),
                     ('Original Excel Row',unit.source_row)] %}
                   <dt>{{label}}</dt>
                   <dd>{% if val is not none and val!='' %}{% if label in ('Inventory Code', 'Serial Number') %}<span data-copy>{{val}}</span>{% else %}{{val}}{% endif %}{% else %}—{% endif %}</dd>
@@ -708,7 +722,7 @@
                         {% if can('view_cost') %}
                           <td>{{'${:,.2f}'.format(u.cost) if u.cost is not none else '—'}}</td>
                         {% endif %}
-                        <td class="warn">{{u.review}}</td>
+                        <td class="warn">{{u.review_flags or u.review}}</td>
                         <td>{{u.source_row}}</td>
                       </tr>
                     {% else %}

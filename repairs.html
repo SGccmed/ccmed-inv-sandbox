@@ -304,6 +304,11 @@
         color: #5d6f80;
         margin-bottom: 20px
       }
+      .guide.unknown {
+        background: #fbebeb;
+        border-color: #efc2c2;
+        color: #8a2323
+      }
       .guide strong {
         color: #3f5263
       }
@@ -598,6 +603,7 @@
                 <a href="/repairs?queue={{t|urlencode}}" class="{% if queue==t %}on{% endif %}">{{t}}<span>{{team_counts[t]}}</span></a>
               {% endfor %}
               <a href="/repairs?queue=open" class="{% if queue=='open' %}on{% endif %}">All open<span>{{open_count}}</span></a>
+              {% if can('repair_eval') %}<a href="/repairs?queue=reports" class="{% if queue=='reports' %}on{% endif %}">Reports to write<span>{{reports_count}}</span></a>{% endif %}
               <a href="/repairs?queue=closed" class="{% if queue=='closed' %}on{% endif %}">Closed<span>{{counts.get('Closed',0)}}</span></a>
             </div>
             <p class="hint" style="margin:-6px 0 14px">
@@ -657,6 +663,7 @@
                 {% elif queue=='mine' %}My tickets
                 {% elif queue=='open' %}All open tickets
                 {% elif queue=='closed' %}Closed tickets
+                {% elif queue=='reports' %}Eval reports to write (In Evaluation or Eval Complete, no final report)
                 {% else %}{{queue}} queue{% endif %}
                 <span class="muted">· {{rows|length}} shown · click a column to sort</span>
               </h2>
@@ -693,7 +700,7 @@
                         <td>{{r.account_owner or ''}}</td>
                         <td>{{r.manufacturer or ''}} {{r.model or ''}}</td>
                         <td>{% if r.serial %}<span data-copy>{{r.serial}}</span>{% endif %}</td>
-                        <td><span class="pill">{{r.stage}}</span>{% if r.warranty %} <span class="pill">Warranty</span>{% endif %}</td>
+                        <td><span class="pill">{{r.stage}}</span>{% if r.warranty %} <span class="pill">Warranty</span>{% endif %}{% if r.report_status %} <span class="pill" title="Eval report">Report {{ r.report_status|lower }}</span>{% endif %}</td>
                         <td>{{r.turn}}</td>
                         <td>{{r.assigned_name or '—'}}</td>
                         <td>{{r.received_date|day}}</td>
@@ -805,6 +812,12 @@
               <a href="/repairs">← Back to the queue</a>
             </div>
 
+            {# v1.23: the ticket and its eval report are two tabs #}
+            <div class="tabs">
+              <a href="/repairs/{{r.id}}" class="on">Ticket</a>
+              <a href="/repairs/{{r.id}}/report">Eval report<span>{{ report.label }}</span></a>
+            </div>
+
             <div class="grid">
               <div class="card">
                 <span>Stage</span>
@@ -835,8 +848,12 @@
               </div>
             </div>
 
-            <div class="guide">
-              <strong>What happens now ({{r.stage}}):</strong> {{guide}}
+            <div class="guide{% if r.unknown_stage %} unknown{% endif %}">
+              {% if r.unknown_stage %}
+                <strong>Unknown stage ("{{r.stage}}"):</strong> {{guide}}
+              {% else %}
+                <strong>What happens now ({{r.stage}}):</strong> {{guide}}
+              {% endif %}
             </div>
 
             {# v1.20: tracking at a glance, with a link to correct it in Ticket details → Shipping #}
@@ -1058,13 +1075,14 @@
 
                       <div class="section-title">Evaluation</div>
                       <div class="field wide">
-                        <label>Eval findings</label>
+                        <label>Eval summary</label>
                         {% if can('repair_eval') %}
-                          <textarea name="eval_findings" rows="4" data-rich
-                            placeholder="What's wrong, what parts it needs, rough labor time. Sales prices the repair from this.">{{r.eval_findings|editor_value}}</textarea>
+                          <textarea name="eval_findings" rows="2" maxlength="500"
+                            placeholder="One or two lines for Sales (what's wrong, parts needed). The full write-up goes in the Eval report tab.">{{ r.eval_findings|striptags }}</textarea>
                         {% else %}
                           <div class="text">{{r.eval_findings|rich if r.eval_findings else '—'}}</div>
                         {% endif %}
+                        <div class="hint"><a href="/repairs/{{r.id}}/report">Eval report →</a> {{ report.hint }}</div>
                       </div>
                       <div class="field wide">
                         <label class="checkline">

@@ -15,7 +15,7 @@ The **home page** (click **CC Medical** at the top left of any page) has a big s
 - **Repairs** (wrench): Customer Repairs (RP) and Core Repairs (CR), each with its number of open tickets or cores.
 - **Reference** (file cabinet): Customers, Product Database.
 - **Shipping** (truck): the **Shipping queue**: repairs ready to ship (with a count), repairs returning from a partner (Inbound), items out on loan or rental, and placeholders for stock orders and expected arrivals until the Shipping rework.
-- **Admin** (gear, Admins only): Users, Admin Mode.
+- **Admin** (gear, Admins only): Users, Admin Mode, Error log (v1.24).
 - **Account** (person): who you're signed in as, Change password, View as, Sign out.
 
 **Top of the sidebar (v1.22):** the logo spans the menu's width; under it, *Inventory Workspace* and the « collapse button. When the menu is taller than the window, its thin scroll bar is on the left edge so it never covers anything.
@@ -48,6 +48,8 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `shipping.py` | The Shipping queue page (a first version until the Shipping rework) |
 | `ccmed-logo.svg`, `ccmed-mark.svg` | The company logo (sidebar) and its "C" mark (collapsed sidebar, phones), served at `/assets/` |
 | `reports.py`, `report.html` | The Eval report tab on a repair ticket, its printable page (logo watermark, page footer, Print / Save as PDF), photos, Draft / Final / Sent |
+| `review.py` | The Needs Review rules (v1.24): which stock items need a person to look at them, and why |
+| `errors.py` | What staff see when something goes wrong (v1.24): the /error page, friendly "not found" pages, the Admin error log |
 | `history.py` | The stock item's Product history (newest first) and Send to repair |
 | `costs.py` | Cost adjustments (Admins): corrects a cost or quoted price with a required reason, keeps the history |
 | `cores.py` | Core repairs: ticket updates, statuses, costs, converting to stock |
@@ -86,6 +88,23 @@ Each account has one or more roles. The full rules are in `PERMISSIONS` in `auth
 **View as (SuperAdmin):** the *View as…* menu at the bottom of the sidebar shows the app exactly as an Admin, Sales, Shipping or Technician account would see it. A yellow box shows while it's on; *Back to SuperAdmin* switches back.
 
 There is always at least one active SuperAdmin, and nobody can change their own access.
+
+## Needs Review (since v1.24)
+
+Every stock item is checked against these rules, at start-up (so also after a restore) and after every saved form. An item that breaks any of them is listed under **Needs Review** (it keeps its own status, so a loaned item still shows under Loaners too), its page has a red box saying why, and the list's Review Flags column shows the reasons. Fix the problem and it leaves the list by itself.
+
+- **Status or location:** no status or one that isn't a stock status; no location, or one that isn't on the list (old ones like R1, B1/R2); status and location disagree (On loan but on a shelf); a sold item that still has a shelf location.
+- **Missing information:** no serial; no manufacturer (items from the old spreadsheet take it from their catalog product), one that isn't on the list, or one spelled differently from the list; no model; model not in the Product Database, or its catalog product was deleted or retired.
+- **Cost:** missing, $0.00 or negative (high costs are left alone).
+- **Same serial twice:** the same serial (ignoring spaces and capitals) on more than one unsold stock item from the same manufacturer.
+
+Pending items keep their own Pending list and aren't checked. Items whose status is "Needs review" are listed as before.
+
+## When something goes wrong (since v1.24)
+
+- If a page crashes, you land on **Something went wrong** with a reference code like `ERR-1129-1623-3178`, links back, and nothing technical on screen. Send the code with what you clicked. Admins see every crash under **Admin → Error log** (who, when, which page, and the details); the same entries are in Render's Logs.
+- A missing page or record ("Repair ticket not found") or a link opened the wrong way shows a normal page with the sidebar instead of bare text.
+- A repair ticket at a stage the app doesn't know (an old import or a typo) still opens, with a red **Unknown stage** note. It sits in the Admin queue, and only an Admin can move it, with Status update → *Admin: any stage*.
 
 ## Repair tickets
 

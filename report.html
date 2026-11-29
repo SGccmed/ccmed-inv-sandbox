@@ -1,0 +1,827 @@
+{# Eval report (v1.23): mode 'edit' is the Eval report tab of a repair ticket; mode 'print' is the printable page
+   (logo at the top and as a watermark, technician in the header, page footer; the browser's Print -> Save as PDF
+   makes the PDF). See reports.py. #}
+{% if mode == 'print' %}
+<!doctype html>
+<html lang="en" data-theme-off>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Eval report {{ r.inventory_code or r.rma }} · {{ r.customer }}</title>
+    <style>
+      /* Printed pages: letter size; every page gets the footer (ticket + technician left, page numbers right). */
+      @page {
+        size: letter;
+        margin: 0.55in 0.6in 0.7in;
+        @bottom-left {
+          content: "{{ footer_css|safe }}";
+          font: 9px system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+          color: #6b7280
+        }
+        @bottom-right {
+          content: "Page " counter(page) " of " counter(pages);
+          font: 9px system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+          color: #6b7280
+        }
+      }
+      * {
+        box-sizing: border-box
+      }
+      body {
+        margin: 0;
+        background: #eef1f5;
+        color: #1d1d1f;
+        font: 13px/1.55 system-ui, -apple-system, Segoe UI, Arial, sans-serif
+      }
+      .toolbar {
+        max-width: 8.5in;
+        margin: 18px auto 10px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        padding: 0 12px
+      }
+      .toolbar button,
+      .toolbar a {
+        background: #6a4694;
+        color: #ffffff;
+        border: 0;
+        border-radius: 8px;
+        padding: 9px 15px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none
+      }
+      .toolbar a.plain {
+        background: #ffffff;
+        color: #4b2f6e;
+        border: 1px solid #d6cce3
+      }
+      .toolbar span {
+        color: #5c6470;
+        font-size: 12px
+      }
+      .sheet {
+        position: relative;
+        max-width: 8.5in;
+        min-height: 11in;
+        margin: 0 auto 30px;
+        background: #ffffff;
+        padding: 0.55in 0.6in 0.9in;
+        box-shadow: 0 2px 14px rgba(0, 0, 0, .12);
+        overflow: hidden
+      }
+      /* The watermark: the company logo, faint, behind everything (repeats on every printed page). */
+      .watermark {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 78%;
+        transform: translate(-50%, -50%) rotate(-28deg);
+        opacity: .07;
+        z-index: 0;
+        pointer-events: none
+      }
+      .content {
+        position: relative;
+        z-index: 1
+      }
+      /* Draft reports: a faint diagonal DRAFT behind the content (repeats on every printed page). */
+      .draftmark {
+        position: absolute;
+        top: 24%;
+        left: 50%;
+        transform: translate(-50%, -50%) rotate(-28deg);
+        font: 800 110px/1 system-ui, Arial, sans-serif;
+        letter-spacing: 12px;
+        color: rgba(180, 30, 30, .06);
+        z-index: 0;
+        pointer-events: none
+      }
+      .tag.draft {
+        background: #fdecea;
+        color: #a8231b
+      }
+      .meta {
+        margin: 8px 0 0;
+        font-size: 12px;
+        color: #4b5563
+      }
+      .meta b {
+        color: #1d1d1f;
+        font-weight: 600
+      }
+      .estimate {
+        display: flex;
+        gap: 28px;
+        flex-wrap: wrap;
+        border: 1px solid #d6cce3;
+        border-radius: 8px;
+        padding: 10px 14px;
+        margin-top: 10px
+      }
+      .estimate span {
+        display: block;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: .8px;
+        color: #7c6a94
+      }
+      .estimate b {
+        font-size: 16px
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 20px;
+        border-bottom: 3px solid #6a4694;
+        padding-bottom: 12px;
+        margin-bottom: 16px
+      }
+      header img {
+        width: 2.4in;
+        display: block
+      }
+      header .title {
+        text-align: right;
+        font-size: 12px;
+        color: #4b5563;
+        line-height: 1.5
+      }
+      header h1 {
+        margin: 0 0 2px;
+        font-size: 21px;
+        color: #1d1d1f;
+        letter-spacing: .3px
+      }
+      header .title b {
+        color: #1d1d1f
+      }
+      .tag {
+        display: inline-block;
+        background: #efe9f6;
+        color: #4b2f6e;
+        border-radius: 10px;
+        padding: 0 8px;
+        font-weight: 600
+      }
+      /* The six ticket facts: a clean grid, no boxes. */
+      .facts {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr 1fr;
+        gap: 10px 24px;
+        padding: 4px 0 14px;
+        border-bottom: 1px solid #e5e7eb;
+        margin-bottom: 4px
+      }
+      .facts div span {
+        display: block;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: .8px;
+        color: #7c6a94
+      }
+      .facts div b {
+        font-size: 13.5px;
+        font-weight: 600;
+        overflow-wrap: anywhere
+      }
+      h2 {
+        break-after: avoid;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: .9px;
+        color: #4b2f6e;
+        margin: 18px 0 6px;
+        border-bottom: 1px solid #e3dcec;
+        padding-bottom: 3px
+      }
+      section {
+        break-inside: avoid-page
+      }
+      .lead {
+        background: rgba(106, 70, 148, .06);
+        border-left: 3px solid #6a4694;
+        padding: 8px 12px;
+        border-radius: 0 6px 6px 0
+      }
+      .text p,
+      .text ul,
+      .text ol {
+        margin: 3px 0
+      }
+      .empty {
+        color: #8a919b;
+        font-style: italic;
+        margin: 2px 0
+      }
+      .photos {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin-top: 8px
+      }
+      .photos figure {
+        margin: 0;
+        break-inside: avoid;
+        border: 1px solid #d9dde3;
+        border-radius: 6px;
+        padding: 6px
+      }
+      .photos img {
+        width: 100%;
+        max-height: 3in;
+        object-fit: contain;
+        display: block
+      }
+      .photos figcaption {
+        font-size: 11.5px;
+        color: #5c6470;
+        margin-top: 4px
+      }
+      .sign {
+        margin-top: 30px;
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        font-size: 12.5px;
+        break-inside: avoid
+      }
+      .sign div {
+        flex: 1;
+        border-top: 1px solid #8a919b;
+        padding-top: 4px
+      }
+      /* On screen: the footer the printed pages get from @page. */
+      .pagefoot {
+        position: absolute;
+        left: 0.6in;
+        right: 0.6in;
+        bottom: 0.3in;
+        display: flex;
+        justify-content: space-between;
+        font-size: 9px;
+        color: #6b7280
+      }
+      @media print {
+        body {
+          background: #ffffff
+        }
+        .toolbar,
+        .pagefoot {
+          display: none
+        }
+        .sheet {
+          max-width: none;
+          min-height: 0;
+          margin: 0;
+          padding: 0;
+          box-shadow: none;
+          overflow: visible
+        }
+        .watermark,
+        .draftmark {
+          position: fixed
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <button type="button" onclick="window.print()">Print / Save as PDF</button>
+      <a class="plain" href="/repairs/{{ r.id }}/report">← Back to the report</a>
+      {% if can('view_cost') %}
+        {% if include_quote %}<a class="plain" href="?">Hide the quote</a>{% else %}<a class="plain" href="?quote=1">Include the quote</a>{% endif %}
+      {% endif %}
+      <span>In the print window, choose <b>Save as PDF</b> as the printer to get a PDF for the customer.</span>
+    </div>
+    <div class="sheet">
+      <img class="watermark" src="/assets/ccmed-logo.svg" alt="">
+      {% if status == 'Draft' %}<div class="draftmark">DRAFT</div>{% endif %}
+      <div class="content">
+        <header>
+          <img src="/assets/ccmed-logo.svg" alt="CC Medical">
+          <div class="title">
+            <h1>Evaluation Report</h1>
+            <div>{% if status == 'Draft' %}<span class="tag draft">DRAFT</span> · {% endif %}<b>{{ r.inventory_code or ('Ticket #' ~ r.id) }}</b> · RMA {{ r.rma }}{% if r.warranty %} · <span class="tag">Warranty</span>{% endif %}</div>
+            <div>Report date: {{ report_date|day }}</div>
+            <div>Technician: <b>{{ tech_name or '—' }}</b></div>
+          </div>
+        </header>
+
+        <div class="facts">
+          <div><span>Customer</span><b>{{ r.customer }}{% if r.client_code %} ({{ r.client_code }}){% endif %}</b></div>
+          <div><span>Manufacturer</span><b>{{ r.manufacturer or '—' }}</b></div>
+          <div><span>Serial number</span><b>{{ r.serial or '—' }}</b></div>
+          <div><span>Received</span><b>{{ r.received_date|day }}</b></div>
+          <div><span>Model</span><b>{{ r.model or '—' }}</b></div>
+          <div><span>Part number</span><b>{{ r.part_number or '—' }}</b></div>
+        </div>
+        {% if contact or prior %}
+          <div class="meta">
+            {% if contact %}<div>Attention: <b>{{ contact.name }}</b>{% if contact.title %}, {{ contact.title }}{% endif %}</div>{% endif %}
+            {% if prior %}<div>Previous repairs on this serial:
+              {% for x in prior %}<b>{{ x.inventory_code or x.rma }}</b> ({{ x.resolution or x.stage }}, {{ (x.completed_at|day) if x.completed_at else (x.received_date|day) }}){% if not loop.last %}; {% endif %}{% endfor %}</div>{% endif %}
+          </div>
+        {% endif %}
+
+        <section>
+          <h2>Recommendation</h2>
+          {% if rep and rep.recommendation %}
+            <div class="text lead">{{ rep.recommendation|rich }}</div>
+          {% else %}
+            <p class="empty">No recommendation written yet.</p>
+          {% endif %}
+          {% if include_quote %}
+            <div class="estimate">
+              <div><span>Estimate</span><b>{% if r.warranty %}$0.00 (warranty){% elif r.quoted_price is not none %}{{ '${:,.2f}'.format(r.quoted_price) }}{% else %}To follow{% endif %}</b></div>
+              {% if r.estimate_number %}<div><span>QuickBooks estimate #</span><b>{{ r.estimate_number }}</b></div>{% endif %}
+              <div><span>Valid for</span><b>30 days</b></div>
+            </div>
+          {% endif %}
+        </section>
+
+        <section>
+          <h2>Reported problem</h2>
+          {% if problem %}
+            <div class="text">{{ problem|rich }}</div>
+          {% else %}
+            <p class="empty">Nothing reported.</p>
+          {% endif %}
+          {% if groups.customer %}
+            <div class="photos">
+              {% for p in groups.customer %}
+                <figure>
+                  <img src="/repairs/report-photo/{{ p.id }}" alt="{{ p.caption or 'Customer image ' ~ loop.index }}">
+                  <figcaption>{{ p.caption or 'Customer-supplied image' }}</figcaption>
+                </figure>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </section>
+
+        <section>
+          <h2>Findings</h2>
+          {% if rep and rep.findings %}
+            <div class="text">{{ rep.findings|rich }}</div>
+          {% else %}
+            <p class="empty">No findings written yet.</p>
+          {% endif %}
+        </section>
+
+        {% if groups.testing %}
+          <section>
+            <h2>Photos of testing</h2>
+            <div class="photos">
+              {% for p in groups.testing %}
+                <figure>
+                  <img src="/repairs/report-photo/{{ p.id }}" alt="{{ p.caption or 'Testing photo ' ~ loop.index }}">
+                  {% if p.caption %}<figcaption>{{ p.caption }}</figcaption>{% endif %}
+                </figure>
+              {% endfor %}
+            </div>
+          </section>
+        {% endif %}
+
+        <div class="sign">
+          <div>Evaluated by: {{ tech_name or '' }}</div>
+          <div>Date: {{ report_date|day }}</div>
+        </div>
+      </div>
+      <div class="pagefoot">
+        <span>CC Medical · Evaluation report {{ r.inventory_code or r.rma }} · Technician: {{ tech_name or '—' }}</span>
+        <span>Page 1</span>
+      </div>
+    </div>
+  </body>
+</html>
+{% else %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>CC Medical | Eval report {{ r.inventory_code or r.rma }}</title>
+    <style>
+      * {
+        box-sizing: border-box
+      }
+      body {
+        margin: 0;
+        background: #f3f6fa;
+        color: #182b3c;
+        font: 14px/1.5 system-ui, Segoe UI, Arial
+      }
+      a {
+        color: #21628b;
+        text-decoration: none
+      }
+      a:hover {
+        text-decoration: underline
+      }
+      .top {
+        height: 65px;
+        background: #ffffff;
+        border-bottom: 1px solid #dfe7ef;
+        padding: 20px 32px;
+        font-weight: 650
+      }
+      .content {
+        padding: 28px 32px;
+        max-width: 1100px;
+        margin: auto
+      }
+      .head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+        flex-wrap: wrap
+      }
+      h1 {
+        font-size: 25px;
+        margin: 0
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0 0 12px
+      }
+      .muted {
+        color: #697b8d;
+        font-size: 12px
+      }
+      .hint {
+        color: #8696a5;
+        font-size: 12px;
+        margin-top: 4px
+      }
+      .tabs {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 16px
+      }
+      .tabs a {
+        padding: 8px 13px;
+        border-radius: 8px;
+        background: #e9eff5;
+        color: #3d5c76;
+        font-weight: 600;
+        font-size: 13px
+      }
+      .tabs a.on {
+        background: #245d86;
+        color: #ffffff
+      }
+      .tabs a span {
+        opacity: .75;
+        font-weight: 400;
+        margin-left: 4px
+      }
+      .panel {
+        background: #ffffff;
+        border: 1px solid #dfe7ef;
+        border-radius: 12px;
+        padding: 19px;
+        margin-bottom: 20px
+      }
+      .notice {
+        background: #fff6e5;
+        padding: 12px;
+        border-radius: 8px;
+        margin-bottom: 16px
+      }
+      .info {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px 18px
+      }
+      .info div b {
+        display: block;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: .5px;
+        color: #8696a5
+      }
+      .info .wide {
+        grid-column: 1/-1
+      }
+      .fields {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px
+      }
+      .field label {
+        display: block;
+        font-weight: 600;
+        font-size: 12px;
+        margin-bottom: 5px
+      }
+      .field.wide {
+        grid-column: 1/-1
+      }
+      input,
+      select,
+      textarea {
+        padding: 10px 11px;
+        border: 1px solid #cdd9e4;
+        border-radius: 8px;
+        font: inherit;
+        width: 100%;
+        max-width: 100%
+      }
+      textarea {
+        min-height: 140px
+      }
+      button,
+      .btn {
+        background: #245d86;
+        color: #ffffff;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 15px;
+        cursor: pointer;
+        font: inherit;
+        display: inline-block
+      }
+      .btn:hover {
+        color: #ffffff;
+        text-decoration: none
+      }
+      .btn.secondary {
+        background: #e7f0f6;
+        color: #245d86
+      }
+      .actions {
+        display: flex;
+        gap: 9px;
+        flex-wrap: wrap;
+        margin-top: 18px;
+        align-items: center
+      }
+      .photos {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 12px
+      }
+      .photo {
+        border: 1px solid #dfe7ef;
+        border-radius: 10px;
+        padding: 8px
+      }
+      .photo img {
+        width: 100%;
+        height: 150px;
+        object-fit: cover;
+        border-radius: 6px;
+        display: block;
+        margin-bottom: 6px
+      }
+      .photo label {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 12px;
+        margin-top: 6px
+      }
+      .photo label input {
+        width: auto
+      }
+      .text p,
+      .text ul,
+      .text ol {
+        margin: 2px 0
+      }
+      @media(max-width:800px) {
+        .content {
+          padding: 18px
+        }
+        .info,
+        .fields {
+          grid-template-columns: 1fr 1fr
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!--sidebar-->
+    <header class="top">Customer Repairs / Eval report</header>
+    <main class="content">
+      {% with messages=get_flashed_messages() %}
+        {% for m in messages %}
+          <div class="notice" data-flash>{{ m }}</div>
+        {% endfor %}
+      {% endwith %}
+      <div class="head">
+        <div>
+          <h1>{{ r.inventory_code or 'Legacy #' ~ r.id }} · {{ r.manufacturer or '' }} {{ r.model or '' }}</h1>
+          <div class="muted">RMA {{ r.rma }} · {{ r.customer }} · {{ r.stage }}</div>
+        </div>
+        <form action="/repairs/{{ r.id }}/report/print" target="_blank" style="display:flex;gap:10px;align-items:center;margin:0">
+          {% if can('view_cost') %}<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:0"><input type="checkbox" name="quote" value="1" style="width:auto"> Include the quote</label>{% endif %}
+          <button>Preview &amp; print / PDF</button>
+        </form>
+      </div>
+      <div class="tabs">
+        <a href="/repairs/{{ r.id }}">Ticket</a>
+        <a href="/repairs/{{ r.id }}/report" class="on">Eval report</a>
+      </div>
+
+      <div class="panel">
+        <h2>From the ticket</h2>
+        <div class="info">
+          <div><b>Customer</b>{{ r.customer }}{% if r.client_code %} ({{ r.client_code }}){% endif %}</div>
+          <div><b>Ticket · RMA</b>{{ r.inventory_code or ('#' ~ r.id) }} · {{ r.rma }}</div>
+          <div><b>Received</b>{{ r.received_date|day }}</div>
+          <div><b>Warranty</b>{{ 'Yes' if r.warranty else 'No' }}</div>
+          <div><b>Manufacturer</b>{{ r.manufacturer or '—' }}</div>
+          <div><b>Model</b>{{ r.model or '—' }}</div>
+          <div><b>Serial</b>{{ r.serial or '—' }}</div>
+          <div><b>Part number</b>{{ r.part_number or '—' }}</div>
+        </div>
+        <div class="hint">These come from the ticket and print at the top of the report. To correct one, change it on the Ticket tab.</div>
+      </div>
+
+      {# v1.23: Draft -> Final -> Sent. Sales and Admins move it on; Admins can reopen a final report. #}
+      {% if rep %}
+        <div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div>
+            <b>Status: {{ status }}</b>
+            <span class="muted">
+              {% if rep.final_at %} · final {{ rep.final_at|daytime }} by {{ names.get(rep.final_by, rep.final_by) }}{% endif %}
+              {% if rep.sent_at %} · sent to the customer {{ rep.sent_at|daytime }} by {{ names.get(rep.sent_by, rep.sent_by) }}{% endif %}
+              {% if status == 'Draft' %} · prints with DRAFT on it until Sales or an Admin marks it final{% endif %}
+            </span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            {% if can_release and status == 'Draft' %}
+              <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="final"><button>Mark final</button></form>
+            {% endif %}
+            {% if can_release and status in ('Draft', 'Final') %}
+              <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="sent"><button class="btn secondary">Sent to customer</button></form>
+            {% endif %}
+            {% if status != 'Draft' and g.user and ('Admin' in (g.user.roles or '')) %}
+              <form method="post" action="/repairs/{{ r.id }}/report/status" style="margin:0"><input type="hidden" name="action" value="reopen"><button class="btn secondary">Reopen as draft</button></form>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
+
+      {% if can_edit %}
+        <form method="post" action="/repairs/{{ r.id }}/report" enctype="multipart/form-data" class="panel" data-unsaved id="report-form">
+          <h2>Report {% if rep %}<span class="muted">· last saved {{ rep.updated_at|daytime }} by {{ names.get(rep.updated_by, rep.updated_by) }}</span>{% endif %}</h2>
+          <div class="fields">
+            <div class="field">
+              <label>Technician</label>
+              <select name="technician">
+                <option value="">—</option>
+                {% for t in techs %}
+                  <option value="{{ t.username }}" {% if t.username == tech %}selected{% endif %}>{{ t.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label>Report date</label>
+              <input type="date" name="report_date" value="{{ report_date }}">
+            </div>
+            <div class="field wide">
+              <label>Recommendation <span class="muted">(prints first)</span></label>
+              <textarea name="recommendation" data-rich placeholder="Repair, replace or not repairable; parts needed; rough turnaround.">{{ (rep.recommendation if rep else '')|editor_value }}</textarea>
+            </div>
+            <div class="field wide">
+              <label>Reported problem</label>
+              <textarea name="reported_problem" data-rich placeholder="What the customer reported.">{{ problem|editor_value }}</textarea>
+              {% if not rep or rep.reported_problem is none %}<div class="hint">Started from the ticket's intake notes; edit it for the customer if needed.</div>{% endif %}
+            </div>
+                <div class="field wide">
+                  {% set kind, label, group = 'customer', kinds.customer, groups.customer %}
+                  <label>{{ label }} <span class="muted">(up to {{ max_photos }}; print with the reported problem)</span></label>
+                  {% if group %}
+                    <div class="photos">
+                      {% for p in group %}
+                        <div class="photo">
+                          <img src="/repairs/report-photo/{{ p.id }}" alt="Photo {{ loop.index }}">
+                          <input name="caption_{{ p.id }}" value="{{ p.caption or '' }}" maxlength="200" placeholder="Caption (optional)">
+                          <label><input type="checkbox" name="remove_photo" value="{{ p.id }}"> Remove</label>
+                        </div>
+                      {% endfor %}
+                    </div>
+                  {% endif %}
+                  {% if group|length < max_photos %}
+                    <input type="file" name="photos_{{ kind }}" accept="image/*" multiple data-photo-input data-kind="{{ kind }}" data-room="{{ max_photos - group|length }}" style="margin-top:10px">
+                    <div class="hint">Shrunk before upload (phone photos included). After picking, add a caption for each below.</div>
+                    <div data-new-captions="{{ kind }}"></div>
+                  {% else %}
+                    <div class="hint">This group has {{ max_photos }} photos. Tick Remove on one to make room.</div>
+                  {% endif %}
+                </div>
+            <div class="field wide">
+              <label>Findings</label>
+              <textarea name="findings" data-rich placeholder="What was tested and what was found: elements, lens, cable, strain relief, connector, housing, image test.">{{ findings|editor_value }}</textarea>
+              {% if not rep and findings %}<div class="hint">Started from the ticket's eval summary.</div>{% endif %}
+            </div>
+            <div class="field wide">
+              {% set kind, label, group = 'testing', kinds.testing, groups.testing %}
+              <label>{{ label }} <span class="muted">(up to {{ max_photos }}; print after the findings)</span></label>
+              {% if group %}
+                    <div class="photos">
+                      {% for p in group %}
+                        <div class="photo">
+                          <img src="/repairs/report-photo/{{ p.id }}" alt="Photo {{ loop.index }}">
+                          <input name="caption_{{ p.id }}" value="{{ p.caption or '' }}" maxlength="200" placeholder="Caption (optional)">
+                          <label><input type="checkbox" name="remove_photo" value="{{ p.id }}"> Remove</label>
+                        </div>
+                      {% endfor %}
+                    </div>
+                  {% endif %}
+                  {% if group|length < max_photos %}
+                    <input type="file" name="photos_{{ kind }}" accept="image/*" multiple data-photo-input data-kind="{{ kind }}" data-room="{{ max_photos - group|length }}" style="margin-top:10px">
+                    <div class="hint">Shrunk before upload (phone photos included). After picking, add a caption for each below.</div>
+                    <div data-new-captions="{{ kind }}"></div>
+                  {% else %}
+                    <div class="hint">This group has {{ max_photos }} photos. Tick Remove on one to make room.</div>
+                  {% endif %}
+            </div>
+          </div>
+          <div class="actions">
+            <button>Save report</button>
+            <a class="btn secondary" href="/repairs/{{ r.id }}/report/print" target="_blank">Preview &amp; print / PDF</a>
+            <span class="muted">Save first; the preview shows the saved report.</span>
+          </div>
+        </form>
+        <script>
+          // Shrink photos in the browser (longest side 1600px, JPEG) so uploads are quick and the database stays small.
+          (function () {
+            if (!window.DataTransfer) return;
+            function shrink(file) {
+              return new Promise(function (done) {
+                if (!/^image\//.test(file.type)) return done(file);
+                var img = new Image(), url = URL.createObjectURL(file);
+                img.onload = function () {
+                  var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+                  var cv = document.createElement('canvas');
+                  cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+                  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+                  URL.revokeObjectURL(url);
+                  cv.toBlob(function (b) { done(b ? new File([b], file.name.replace(/\.\w+$/, '') + '.jpg', {type: 'image/jpeg'}) : file); }, 'image/jpeg', 0.82);
+                };
+                img.onerror = function () { URL.revokeObjectURL(url); done(file); };
+                img.src = url;
+              });
+            }
+            document.querySelectorAll('[data-photo-input]').forEach(function (input) {
+            var room = parseInt(input.dataset.room, 10), kind = input.dataset.kind;
+            var box = document.querySelector('[data-new-captions="' + kind + '"]');
+            input.addEventListener('change', function () {
+              var files = Array.prototype.slice.call(input.files, 0, room);
+              if (input.files.length > room) alert('Only ' + room + ' more photo(s) fit in this group; the first ' + room + ' were kept.');
+              Promise.all(files.map(shrink)).then(function (small) {
+                var dt = new DataTransfer();
+                small.forEach(function (f) { dt.items.add(f); });
+                input.files = dt.files;
+                box.innerHTML = '';
+                small.forEach(function (f) {
+                  var c = document.createElement('input');
+                  c.name = 'new_caption_' + kind; c.maxLength = 200; c.placeholder = 'Caption for ' + f.name + ' (optional)';
+                  c.style.marginTop = '6px';
+                  box.appendChild(c);
+                });
+              });
+            });
+            });
+          })();
+        </script>
+      {% else %}
+        <div class="panel">
+          <h2>Report{% if locked %} <span class="muted">· {{ status }}, locked (an Admin can reopen it)</span>{% endif %}</h2>
+          {% if rep %}
+            <p class="muted" style="margin-top:0">Technician: {{ tech_name or '—' }} · Report date {{ report_date|day }}</p>
+            <h3 style="font-size:14px;margin:12px 0 4px">Recommendation</h3>
+            <div class="text">{{ rep.recommendation|rich if rep.recommendation else '—' }}</div>
+            <h3 style="font-size:14px;margin:12px 0 4px">Reported problem</h3>
+            <div class="text">{{ problem|rich if problem else '—' }}</div>
+            <h3 style="font-size:14px;margin:12px 0 4px">Findings</h3>
+            <div class="text">{{ rep.findings|rich if rep.findings else '—' }}</div>
+            {% for kind, label in kinds.items() if groups[kind] %}
+              <h3 style="font-size:14px;margin:12px 0 4px">{{ label }}</h3>
+              <div class="photos">
+                {% for p in groups[kind] %}
+                  <div class="photo"><img src="/repairs/report-photo/{{ p.id }}" alt="Photo {{ loop.index }}">{{ p.caption or '' }}</div>
+                {% endfor %}
+              </div>
+            {% endfor %}
+          {% else %}
+            <p class="muted">No eval report yet. Technicians and Admins write it here.</p>
+          {% endif %}
+        </div>
+      {% endif %}
+    </main>
+  </body>
+</html>
+{% endif %}

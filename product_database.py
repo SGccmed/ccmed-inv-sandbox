@@ -249,7 +249,7 @@ def register_product_routes(app,conn,base):
  @app.post('/products/<int:pid>/compatibility')
  def compatibility(pid):
   if not can('catalog_admin'):return 'Admin access required',403
-  c=conn();setup(c);probe=c.execute('SELECT category FROM products WHERE id=?',(pid,)).fetchone();sid=request.form.get('system_id',type=int);system=c.execute('SELECT category FROM products WHERE id=?',(sid,)).fetchone() if sid else None
+  c=conn();setup(c);probe=c.execute('SELECT category FROM products WHERE id=?',(pid,)).fetchone();sid=request.form.get('system_id',type=int);sid=sid if sid and 0<sid<2**62 else None;system=c.execute('SELECT category FROM products WHERE id=?',(sid,)).fetchone() if sid else None
   if not probe or probe['category']!='PRB' or not system or system['category']!='SYS':c.close();return 'Select a probe and system',400
   c.execute('INSERT OR IGNORE INTO product_compatibility(probe_id,system_id,source_url) VALUES (?,?,?)',(pid,sid,clean(request.form.get('source_url'))));audit(c,pid,'Compatibility added','',str(sid));c.commit();c.close();return redirect(f'/products/{pid}/edit')
  @app.route('/products/request',methods=['GET','POST'])

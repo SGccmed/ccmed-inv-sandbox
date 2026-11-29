@@ -228,5 +228,7 @@ def register_theme(app, conn):
             return resp
         theme = current_theme()
         html = resp.get_data(as_text=True)
+        if 'data-theme-off' in html[:600]:       # v1.23: printable pages (eval report) always stay light
+            return resp
         resp.set_data(apply_theme(html, theme))
         return resp

@@ -107,6 +107,23 @@ STAGES = {
     },
 }
 STAGE_NAMES = list(STAGES)
+# v1.24: a stage the app doesn't know (an old import, a typo, a stage removed in a later version). The ticket still
+# opens, sits in the Admin queue with a red note, and only an Admin can move it (to a real stage). Nothing is
+# changed automatically.
+UNKNOWN_STAGE = {
+    'team': 'Admin', 'hold': False, 'turn': 'Admin (unknown stage)', 'unknown': True,
+    'guide': "This ticket's stage isn't one the app knows (an old import or a typo). Admin: check the work log, then "
+             "use Status update → \"Admin: any stage\" to put it at the stage it's really at.",
+}
+
+
+def stage_info(stage):
+    """The STAGES entry for a stage, or UNKNOWN_STAGE for one the app doesn't know."""
+    return STAGES.get(stage) or UNKNOWN_STAGE
+
+
+def known_stage(stage):
+    return stage in STAGES
 OPEN_STAGES = [s for s in STAGE_NAMES if s != 'Closed']
 
 # Where a ticket can go next from each stage (admins can also move it anywhere).
@@ -229,6 +246,12 @@ def tracking_url(carrier, number):
 
 
 
+def plain_text(html):
+    """Text of a note without its tags, on one line (the eval summary box shows older rich findings this way)."""
+    from markupsafe import Markup
+    return ' '.join(Markup(str(html or '')).striptags().split())
+
+
 def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
@@ -305,7 +328,7 @@ def user_teams(user=None):
 
 def in_team(stage, team):
     """Is this stage in that team's queue? (its owner, or a team listed in 'also', v1.21)"""
-    info = STAGES.get(stage, {})
+    info = stage_info(stage)
     return info.get('team') == team or team in info.get('also', ())
 
 
@@ -319,7 +342,7 @@ def allowed_moves(ticket, user=None):
     roles = roles_of(user or g.user)
     if is_admin(user):
         return list(NEXT.get(stage, []))
-    team = STAGES[stage]['team']
+    team = stage_info(stage)['team']
     out = []
     for target in NEXT.get(stage, []):
         ok = TEAM_ROLE.get(team) in roles or EXTRA_MOVES.get((stage, target)) in roles
@@ -334,22 +357,23 @@ def days_since(ts):
     try:
         then = datetime.fromisoformat(str(ts).replace('Z', '+00:00')).date()
         return max(0, (datetime.now(timezone.utc).date() - then).days)
-    except ValueError:
+    except (ValueError, TypeError):
         return 0
 
 
 def ticket_view(r, users=None):
     """A ticket row plus the things pages show: whose turn, aging colour, display names."""
     d = dict(r)
-    info = STAGES.get(d['stage'], {'team': None, 'hold': False, 'guide': ''})
+    info = stage_info(d['stage'])
+    d['unknown_stage'] = bool(info.get('unknown'))
     d['team'] = info['team'] or '—'
     d['turn'] = info.get('turn') or d['team']        # what "Whose turn" shows (v1.21: Shipped = Admin / Shipping)
     d['hold'] = info['hold']
     d['stage_days'] = days_since(d['stage_started_at']) if d['stage'] != 'Closed' else 0
-    end = datetime.fromisoformat(d['completed_at']).date() if d['completed_at'] else datetime.now(timezone.utc).date()
     try:
-        d['total_days'] = max(0, (end - date.fromisoformat(d['received_date'])).days)
-    except ValueError:
+        end = datetime.fromisoformat(str(d['completed_at']).replace('Z', '+00:00')).date() if d['completed_at'] else datetime.now(timezone.utc).date()
+        d['total_days'] = max(0, (end - date.fromisoformat(str(d['received_date'] or ''))).days)
+    except ValueError:          # a blank or garbled date shouldn't stop the ticket from showing (v1.24)
         d['total_days'] = 0
     if d['stage'] == 'Closed':
         d['age'] = 'closed'
@@ -460,9 +484,15 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
             where.append("r.stage<>'Closed'")
             if queue in TEAMS:
                 team_stages = [s for s, i in STAGES.items() if in_team(s, queue)]
-                where.append('r.stage IN (%s)' % ','.join('?' * len(team_stages))); args += team_stages
+                cond = 'r.stage IN (%s)' % ','.join('?' * len(team_stages)); args += team_stages
+                if queue == 'Admin':        # v1.24: plus any ticket at a stage the app doesn't know
+                    cond = '(%s OR r.stage NOT IN (%s))' % (cond, ','.join('?' * len(STAGE_NAMES))); args += STAGE_NAMES
+                where.append(cond)
             elif queue == 'mine':
                 where.append('(r.assigned_to=? OR cl.account_owner=?)'); args += [me, me]
+            elif queue == 'reports':            # v1.23: eval reports still to write (see reports.NEEDS_REPORT_SQL)
+                import reports
+                where.append(reports.NEEDS_REPORT_SQL)
         if rep:
             where.append('cl.account_owner=?'); args.append(rep)
         if tech:
@@ -472,7 +502,8 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
             where.append('(r.rma LIKE ? OR r.inventory_code LIKE ? OR r.customer LIKE ? OR r.serial LIKE ? '
                          'OR r.model LIKE ? OR r.part_number LIKE ? OR r.location LIKE ?)')
             args += [like] * 7
-        sql = ('SELECT r.*, cl.account_owner FROM customer_repairs r LEFT JOIN clients cl ON cl.id=r.client_id'
+        sql = ('SELECT r.*, cl.account_owner, (SELECT rr.status FROM repair_reports rr WHERE rr.repair_id=r.id) report_status'
+               ' FROM customer_repairs r LEFT JOIN clients cl ON cl.id=r.client_id'
                + (' WHERE ' + ' AND '.join(where) if where else '')
                + ' ORDER BY r.stage_started_at ASC, r.id DESC')
         names = user_names(c)
@@ -482,14 +513,16 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
         key = QUEUE_SORT.get(sort, QUEUE_SORT['in_stage'])
         rows.sort(key=key, reverse=request.args.get('dir', 'desc' if sort == 'in_stage' else 'asc') == 'desc')
         counts = {r['stage']: r['n'] for r in c.execute('SELECT stage, COUNT(*) n FROM customer_repairs GROUP BY stage')}
-        team_counts = {t: sum(counts.get(s, 0) for s in STAGES if in_team(s, t)) for t in TEAMS}
+        team_counts = {t: sum(n for s, n in counts.items() if s != 'Closed' and in_team(s, t)) for t in TEAMS}
         mine = c.execute("""SELECT COUNT(*) FROM customer_repairs r LEFT JOIN clients cl ON cl.id=r.client_id
                             WHERE r.stage<>'Closed' AND (r.assigned_to=? OR cl.account_owner=?)""", (me, me)).fetchone()[0]
         reps, techs = sales_reps(c), tech_list(c)
+        import reports
+        reports_count = c.execute('SELECT COUNT(*) FROM customer_repairs r WHERE ' + reports.NEEDS_REPORT_SQL).fetchone()[0]
         c.close()
         return render(mode='list', rows=rows, counts=counts, team_counts=team_counts, mine_count=mine,
                       queue=queue if stage not in STAGES else '', stage=stage, rep=rep, tech=tech, q=q,
-                      reps=reps, techs=techs, open_count=sum(v for k, v in counts.items() if k != 'Closed'))
+                      reps=reps, techs=techs, reports_count=reports_count, open_count=sum(v for k, v in counts.items() if k != 'Closed'))
 
     # ----- New ticket -----
     @app.route('/repairs/new', methods=['GET', 'POST'])
@@ -575,15 +608,21 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
         # v1.20: after approval, At Partner's main choices are the ways back; another evaluation stays possible but
         # is listed apart ("Additional eval / re-quote") so a repaired unit doesn't loop back to Sales by mistake.
         approved_before = any(e['new_stage'] == 'Approved' for e in work_log)
+        c2 = conn()
+        try:
+            import reports
+            report = reports.report_summary(c2, rid)       # v1.23: for the Ticket / Eval report tabs
+        finally:
+            c2.close()
         return render(mode='detail', today=today_pacific().isoformat(), adjustments=adjustments, same_stock=same_stock,
                       total_hours=sum(e['hours'] or 0 for e in updates),
                       parts_total=sum(e['parts_cost'] or 0 for e in updates),
                       other_total=sum(e['other_cost'] or 0 for e in updates),
-                      me=g.user['full_name'] or g.user['username'], is_admin=is_admin(), r=t, guide=STAGES[t['stage']]['guide'], moves=allowed_moves(r),
+                      me=g.user['full_name'] or g.user['username'], is_admin=is_admin(), r=t, guide=stage_info(t['stage'])['guide'], moves=allowed_moves(r),
                       all_moves=[s for s in STAGE_NAMES if s != t['stage']] if is_admin() else [],
                       work_log=work_log, client=client, client_text=client_label(client) if client else r['customer'],
                       same_serial=same_serial, earlier=earlier, warranty_of=warranty_of, returns=returns,
-                      techs=techs, names=names, approved_before=approved_before)
+                      techs=techs, names=names, approved_before=approved_before, report=report)
 
     # ----- Move to another stage -----
     @app.post('/repairs/<int:rid>/move')
@@ -661,7 +700,11 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
         if can('repair_assign') and 'assigned_to' in f:
             changes['assigned_to'] = text('assigned_to') or None
         if can('repair_eval') and 'eval_findings' in f:
-            changes['eval_findings'] = clean_note(f.get('eval_findings'))
+            # v1.23: a short plain-text summary (the full write-up is the Eval report); saved only when it changed,
+            # so older rich-text findings aren't rewritten by every Save details.
+            new = ' '.join(f.get('eval_findings', '').split())[:500]
+            if new != plain_text(r['eval_findings']):
+                changes['eval_findings'] = new
         if can('repair_eval') or can('repair_price'):
             if 'warranty_form' in f:
                 changes['warranty'] = 1 if f.get('warranty') else 0
@@ -783,7 +826,7 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
 # ---------------------------------------------------------------------------
 LABELS = {'manufacturer': 'manufacturer', 'model': 'model', 'part_number': 'part number', 'serial': 'serial',
           'location': 'location', 'customer': 'client', 'rma': 'RMA', 'assigned_to': 'assigned tech',
-          'eval_findings': 'eval findings', 'quoted_price': 'quoted price', 'estimate_number': 'estimate number',
+          'eval_findings': 'eval summary', 'quoted_price': 'quoted price', 'estimate_number': 'estimate number',
           'invoice_number': 'invoice number', 'warranty': 'warranty', 'warranty_of_id': 'warranty link',
           'resolution': 'resolution', 'carrier': 'carrier', 'tracking_number': 'tracking number',
           'inbound_carrier': 'partner carrier', 'inbound_tracking': 'partner tracking number'}

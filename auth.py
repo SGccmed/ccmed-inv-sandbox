@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_user ON login_attempts(username, a
 MIN_PASSWORD_LENGTH = 10
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
-PUBLIC_ENDPOINTS = {"login", "healthz", "static"}
+PUBLIC_ENDPOINTS = {"login", "healthz", "static", "error_page"}   # v1.24: /error opens even when signed out
 
 
 def _now():
@@ -91,6 +91,7 @@ PERMISSIONS = {
     "catalog_admin":  {_SA, _A},
     "users_manage":   {_SA, _A},              # Admins manage non-admin staff only
     "admins_manage":  {_SA},
+    "errors_view":    {_SA, _A},              # v1.24: the Error log (/admin/errors)
     "backup":         {_SA},
     "restore":        {_SA, _A},            # Nov 25, 2026: Admins too (data only; accounts are kept, see app.py)
 }
@@ -316,6 +317,7 @@ ENDPOINT_PERMISSIONS = {
     ("client_activity_add", "POST"): "client_edit",
     ("compatibility", "POST"): "catalog_admin",
     ("users", "*"): "users_manage",
+    ("error_log_page", "*"): "errors_view",
 }
 
 def register_auth(app, conn):

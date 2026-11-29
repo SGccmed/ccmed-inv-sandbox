@@ -8,6 +8,7 @@ from clients import register_client_routes,ensure_client_schema,resolve_client,s
 import repairs as R  # customer repair tickets: stages, queues, work log (repairs.py)
 import choices  # the location and manufacturer pick lists (choices.py)
 import history  # product history on the stock item page, Send to repair (history.py, v1.15)
+import review  # v1.24: which stock items need review, and why (review.py)
 import theme, shipping  # Light/Dark/OLED themes (theme.py) and the Shipping queue placeholder (shipping.py), v1.16
 now_iso=R.now_iso
 BASE=Path(__file__).resolve().parent
@@ -236,6 +237,7 @@ def index():
   flash('That list is not available for your role. You can still open a single record from search or a link.');return redirect('/inventory')
  c=conn();where=[];params=[]
  if view=='Active':where.append("status IN ('Active','Rental')" if open_all else "status='Active'")
+ elif view=='Needs review':where.append(review.NEEDS_REVIEW_SQL)  # v1.24: status, or any problem the review rules found
  elif view!='All':where.append('status=?');params.append(view)
  if not open_all:where.append("status NOT IN ('Sold archive','On loan','Rental')")
  if q:where.append('(product_raw LIKE ? OR serial LIKE ? OR notes LIKE ? OR location_raw LIKE ? OR inventory_code LIKE ?)');params.extend(['%'+q+'%']*5)
@@ -246,6 +248,7 @@ def index():
  stats=c.execute('SELECT COUNT(*) n,COUNT(cost) priced,COALESCE(SUM(cost),0) val FROM units'+clause,params).fetchone()
  overview={r['status']:r['n'] for r in c.execute('SELECT status, COUNT(*) n FROM units GROUP BY status') if open_all or r['status'] not in HIDDEN_STATUSES}
  all_count=sum(overview.values())
+ overview['Needs review']=c.execute('SELECT COUNT(*) FROM units WHERE '+review.NEEDS_REVIEW_SQL+('' if open_all else " AND status NOT IN ('Sold archive','On loan','Rental')")).fetchone()[0]
  rows=c.execute('SELECT * FROM units'+clause+' ORDER BY '+order+', id LIMIT 300 OFFSET ?',params+[(page-1)*300]).fetchall();c.close()
  return render_template_string(TEMPLATE,view=view,q=q,page=page,total=stats['n'],priced=stats['priced'],value=stats['val'],units=rows,unit=None,overview=overview,all_count=all_count,
   sort=request.args.get('sort',''),sdir=request.args.get('dir',''))
@@ -411,6 +414,7 @@ def sidebar_helpers():
   c=conn()
   try:
    n={r[0]:r[1] for r in c.execute('SELECT status,COUNT(*) FROM units GROUP BY status')}
+   n['Needs review']=c.execute('SELECT COUNT(*) FROM units WHERE '+review.NEEDS_REVIEW_SQL).fetchone()[0]  # v1.24
    n['repairs']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage<>'Closed'").fetchone()[0]
    n['cores']=c.execute("SELECT COUNT(*) FROM core_items WHERE stage NOT IN ('Converted to Stock','Returned to Stock')").fetchone()[0]
    n['ship']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage='Ready to Ship'").fetchone()[0]
@@ -420,6 +424,9 @@ def sidebar_helpers():
 choices.register_choices(app)
 theme.register_theme(app,conn)
 shipping.register_shipping_routes(app,conn)
+review.register_review(app,conn)
+import errors  # v1.24: friendly error pages, /error and the Admin error log (errors.py)
+errors.register_error_handlers(app,conn)
 @app.get('/assets/<name>')
 def asset(name):
  # The rich text editor (Trix, MIT licence) is served from this app so pages don't depend on another site.
@@ -437,7 +444,7 @@ costs.register_cost_routes(app,conn)
 
 def init_db():
  c=conn()
- c.executescript(SCHEMA);R.ensure_repair_schema(c);ensure_entry_schema(c);cores.ensure_core_schema(c);ensure_user_schema(c);ensure_client_schema(c);home.ensure_home_schema(c);costs.ensure_cost_schema(c);ensure_product_schema(c);history.ensure_history_schema(c);theme.ensure_theme_schema(c);reports.ensure_report_schema(c)
+ c.executescript(SCHEMA);R.ensure_repair_schema(c);ensure_entry_schema(c);cores.ensure_core_schema(c);ensure_user_schema(c);ensure_client_schema(c);home.ensure_home_schema(c);costs.ensure_cost_schema(c);ensure_product_schema(c);history.ensure_history_schema(c);theme.ensure_theme_schema(c);reports.ensure_report_schema(c);review.ensure_review_schema(c);errors.ensure_error_schema(c)
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.
@@ -446,6 +453,7 @@ def init_db():
   try:create_user(c,u,pw,is_admin=True);print('Created initial admin user',u)
   except ValueError as e:print('Initial admin not created:',e)
  seed_users_from_env(c)
+ review.refresh(c)  # v1.24: re-check every stock item (also after a restore)
  c.commit();c.close()
 init_db()
 

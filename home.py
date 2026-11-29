@@ -84,6 +84,12 @@ def register_home_routes(app, conn, base_dir):
             if red:
                 tiles.append({'label': f'{team}: over 7 days', 'count': len(red), 'hint': 'Oldest first',
                               'url': '/repairs?' + urlencode({'queue': team, 'sort': 'in_stage', 'dir': 'asc'}), 'tone': 'red'})
+        if can('repair_eval'):
+            # v1.23: eval reports still to write (being evaluated or just evaluated, no final report yet)
+            import reports
+            n = c.execute('SELECT COUNT(*) FROM customer_repairs r WHERE ' + reports.NEEDS_REPORT_SQL).fetchone()[0]
+            tiles.append({'label': 'Reports to write', 'count': n, 'hint': 'In Evaluation or Eval Complete, no final report',
+                          'url': '/repairs?queue=reports', 'tone': ''})
         if can('inventory_value'):
             # Admin only: what the stock on hand and out on loan/rental cost us (recorded costs, not a valuation).
             for label, statuses, url in (('Active stock value', ('Active',), '/inventory'),
