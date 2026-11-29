@@ -14,7 +14,9 @@ the office's Excel "Probe Repair Quotation" so it's familiar:
     approval              "Your signature below authorizes CC Medical…", "Please sign and email to:" the emails picked
                           on the form (Use my email = the account's email, plus any typed, separated by ;)
 The printable version (/repairs/<id>/report/print) is titled "<Probe|System|Part> Repair Quotation" when the quote is
-included, "… Repair Evaluation" otherwise; logo + watermark, footer with page numbers, DRAFT while a draft.
+included, "… Repair Evaluation" otherwise; logo + watermark (drawn over the purple bars), DRAFT while a draft. Since v1.26
+the page has no margin, so the browser prints no header/footer (title, date, web address, page x of y); a repeating
+frame gives each page its top and bottom space. The report form follows the same order as the print.
 Draft / Final / Sent as in v1.23 (Sales/Admin finalize and send; final reports are locked except for Admins).
 
 Who writes it: Technicians and Admins (repair_eval), and since v1.25 Sales too while it's a Draft (a quick quote is

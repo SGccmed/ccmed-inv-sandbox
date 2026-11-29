@@ -10,20 +10,12 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{{ title }} {{ r.inventory_code or r.rma }} · {{ r.customer }}</title>
     <style>
-      /* Printed pages: letter size; every page gets the footer (ticket + technician left, page numbers right). */
+      /* Printed pages: letter size with no page margin (v1.26). With no margin the browser has nowhere to print its own
+         header and footer (page title, date and time, web address, "1 of 2"), so the PDF shows only the report. The
+         white space at the top and bottom of every page comes from the .frame table's repeating head and foot rows. */
       @page {
         size: letter;
-        margin: 0.55in 0.6in 0.7in;
-        @bottom-left {
-          content: "{{ footer_css|safe }}";
-          font: 9px system-ui, -apple-system, Segoe UI, Arial, sans-serif;
-          color: #6b7280
-        }
-        @bottom-right {
-          content: "Page " counter(page) " of " counter(pages);
-          font: 9px system-ui, -apple-system, Segoe UI, Arial, sans-serif;
-          color: #6b7280
-        }
+        margin: 0
       }
       * {
         box-sizing: border-box
@@ -82,12 +74,26 @@
         width: 78%;
         transform: translate(-50%, -50%) rotate(-28deg);
         opacity: .07;
-        z-index: 0;
+        z-index: 2;
+        mix-blend-mode: multiply;
         pointer-events: none
       }
       .content {
         position: relative;
         z-index: 1
+      }
+      /* v1.26: on paper, the repeating head and foot rows give every page its top and bottom margin. */
+      table.frame {
+        width: 100%;
+        border-collapse: collapse
+      }
+      table.frame > thead > tr > td,
+      table.frame > tfoot > tr > td,
+      table.frame > tbody > tr > td {
+        padding: 0
+      }
+      .frame-space {
+        height: 0
       }
       /* Draft reports: a faint diagonal DRAFT behind the content (repeats on every printed page). */
       .draftmark {
@@ -98,7 +104,7 @@
         font: 800 110px/1 system-ui, Arial, sans-serif;
         letter-spacing: 12px;
         color: rgba(180, 30, 30, .06);
-        z-index: 0;
+        z-index: 2;
         pointer-events: none
       }
       .tag.draft {
@@ -246,7 +252,7 @@
         margin-top: 4px
       }
       .sign {
-        margin-top: 30px;
+        margin-top: 18px;
         display: flex;
         justify-content: space-between;
         gap: 24px;
@@ -257,17 +263,6 @@
         flex: 1;
         border-top: 1px solid #8a919b;
         padding-top: 4px
-      }
-      /* On screen: the footer the printed pages get from @page. */
-      .pagefoot {
-        position: absolute;
-        left: 0.6in;
-        right: 0.6in;
-        bottom: 0.3in;
-        display: flex;
-        justify-content: space-between;
-        font-size: 9px;
-        color: #6b7280
       }
       /* ---- v1.25: the office quote sheet's layout ---- */
       header h1 {
@@ -361,7 +356,7 @@
         text-align: center;
         color: #66717d;
         font-size: 11px;
-        margin-top: 14px
+        margin-top: 8px
       }
       .page2 {
         break-before: page
@@ -378,17 +373,19 @@
         body {
           background: #ffffff
         }
-        .toolbar,
-        .pagefoot {
+        .toolbar {
           display: none
         }
         .sheet {
           max-width: none;
           min-height: 0;
           margin: 0;
-          padding: 0;
+          padding: 0 0.6in;
           box-shadow: none;
           overflow: visible
+        }
+        .frame-space {
+          height: 0.4in
         }
         .watermark,
         .draftmark {
@@ -409,6 +406,10 @@
     <div class="sheet">
       <img class="watermark" src="/assets/ccmed-logo.svg" alt="">
       {% if status == 'Draft' %}<div class="draftmark">DRAFT</div>{% endif %}
+      <table class="frame">
+        <thead><tr><td><div class="frame-space"></div></td></tr></thead>
+        <tfoot><tr><td><div class="frame-space"></div></td></tr></tfoot>
+        <tbody><tr><td>
       <div class="content">
         <header>
           <img src="/assets/ccmed-logo.svg" alt="CC Medical">
@@ -493,7 +494,7 @@
         {% endif %}
 
         {% set has_page2 = groups.customer or groups.testing or prior %}
-        {% if not has_page2 %}
+        {% if not has_page2 and not include_quote %}{# with the quote, the approval block closes page 1; the technician is in the header #}
           <div class="sign">
             <div>Evaluated by: {{ tech_name or '' }}</div>
             <div>Date: {{ report_date|day }}</div>
@@ -544,10 +545,9 @@
           </div>
         {% endif %}
       </div>
-      <div class="pagefoot">
-        <span>CC Medical · {{ title }} {{ r.inventory_code or r.rma }} · Technician: {{ tech_name or '—' }}</span>
-        <span>Page 1</span>
-      </div>
+        </td></tr></tbody>
+      </table>
+
     </div>
   </body>
 </html>
@@ -1049,29 +1049,12 @@
                 <div class="hint">Blank prints "N/A".</div>
               </div>
             </div>
-            <div class="field" style="margin-top:14px">
-              <label>Signed quote goes back to</label>
-              <div class="mailrow">
-                {% if my_email %}
-                  <label class="check"><input type="checkbox" name="send_to_me" value="1" {% if send_me %}checked{% endif %}> Use my email <span class="pill">{{ my_email }}</span></label>
-                {% else %}
-                  <span class="muted">No email on your account yet: <a href="/account/email?next={{ request.path|urlencode }}">add one</a> to use it here.</span>
-                {% endif %}
-                <input name="send_to_other" value="{{ send_other }}" maxlength="400" placeholder="or enter email(s) separated by ;  e.g. repair@company.com; sales@company.com">
-              </div>
-              <div class="hint">Printed as "Please sign and email to: …". Shared addresses (repair@, sales@, admin@) keep people's names off the quote.</div>
-            </div>
           </div>
 
           <div class="panel">
             <h2>Reported problem</h2>
             <textarea name="reported_problem" data-rich placeholder="What the customer reported.">{{ problem|editor_value }}</textarea>
             {% if mode == 'edit' and (not rep or rep.reported_problem is none) %}<div class="hint">Started from the ticket's intake notes; edit it for the customer if needed.</div>{% endif %}
-            {% if mode == 'edit' %}
-              <div class="fields">{{ photo_group('customer', kinds.customer, groups.customer, max_photos, 'print on page 2') }}</div>
-            {% else %}
-              <div class="hint">Photos can be added on the report once it's created.</div>
-            {% endif %}
           </div>
 
           <div class="panel" data-type-panel="checklist">
@@ -1114,11 +1097,6 @@
             {% if mode == 'edit' and not rep and findings %}<div class="hint">Started from the ticket's eval summary.</div>{% endif %}
           </div>
 
-          {% if mode == 'edit' %}
-            <div class="panel">
-              <div class="fields">{{ photo_group('testing', kinds.testing, groups.testing, max_photos, 'print on page 2') }}</div>
-            </div>
-          {% endif %}
 
           <div class="panel">
             <h2>Service options</h2>
@@ -1166,6 +1144,35 @@
               <div class="hint">Technicians never see this box or any prices. Without "Include the quote" the print has no Quote section and is titled Repair Evaluation.</div>
             </div>
           {% endif %}
+
+          <div class="panel">
+            <h2>Approval</h2>
+            <div class="field">
+              <label>Signed quote goes back to</label>
+              <div class="mailrow">
+                {% if my_email %}
+                  <label class="check"><input type="checkbox" name="send_to_me" value="1" {% if send_me %}checked{% endif %}> Use my email <span class="pill">{{ my_email }}</span></label>
+                {% else %}
+                  <span class="muted">No email on your account yet: <a href="/account/email?next={{ request.path|urlencode }}">add one</a> to use it here.</span>
+                {% endif %}
+                <input name="send_to_other" value="{{ send_other }}" maxlength="400" placeholder="or enter email(s) separated by ;  e.g. repair@company.com; sales@company.com">
+              </div>
+              <div class="hint">Printed as "Please sign and email to: …". Shared addresses (repair@, sales@, admin@) keep people's names off the quote.</div>
+            </div>
+            <div class="hint">Prints with the quote, under "Your signature below authorizes CC Medical to proceed with the repair."</div>
+          </div>
+
+          <div class="panel">
+            <h2>Photos <span class="muted">(print on page 2)</span></h2>
+            {% if mode == 'edit' %}
+              <div class="fields">
+                {{ photo_group('customer', kinds.customer, groups.customer, max_photos, 'with the reported problem') }}
+                {{ photo_group('testing', kinds.testing, groups.testing, max_photos, 'after the inspection') }}
+              </div>
+            {% else %}
+              <div class="hint">Photos can be added on the report once it's created.</div>
+            {% endif %}
+          </div>
 
           <div class="actions">
             <button>{{ 'Create ticket and report' if mode == 'quick' else 'Save report' }}</button>
