@@ -13,16 +13,17 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    # Pinned: GitHub's newest Ubuntu (26.04) has no ready-made Python 3.12 builds yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Get the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Set up Python (same version as Render)
-        uses: actions/setup-python@v5
+      - name: Set up Python 3.12 (same series as Render's 3.12.7)
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.12.7'
+          python-version: '3.12'
           cache: pip
 
       - name: Install the app's packages
