@@ -1,0 +1,32 @@
+# Runs the whole test kit (tests/run_all.py) on every upload and pull request.
+# A red X on the commit in GitHub means a test failed: open the run to see which one.
+# The tests make their own random accounts inside throwaway demo databases; no secrets are needed.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python (same version as Render)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.7'
+          cache: pip
+
+      - name: Install the app's packages
+        run: pip install -r requirements.txt
+
+      - name: Run every test suite
+        run: python tests/run_all.py
