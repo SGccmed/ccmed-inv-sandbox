@@ -1127,6 +1127,18 @@
                         {% endif %}
                       {% endif %}
 
+                      {% if r.partner or r.partner_po or r.stage in ('At Partner', 'Returning from Partner') %}
+                        <div class="section-title" id="partner-details">Repair partner</div>
+                        <div class="field">
+                          <label>Partner (vendor)</label>
+                          <input name="partner" value="{{r.partner or ''}}" maxlength="120" {% if not can('repair_equipment_edit') %}readonly{% endif %}>
+                        </div>
+                        <div class="field">
+                          <label>Our PO to the partner</label>
+                          <input name="partner_po" value="{{r.partner_po or ''}}" maxlength="60" {% if not can('repair_equipment_edit') %}readonly{% endif %}>
+                        </div>
+                      {% endif %}
+
                       {% if r.inbound_carrier or r.inbound_tracking or r.stage in ('At Partner', 'Returning from Partner') %}
                         <div class="section-title" id="partner-shipping">Back from partner</div>
                         <div class="field">

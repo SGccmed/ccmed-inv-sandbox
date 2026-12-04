@@ -1,0 +1,191 @@
+<style>
+  .ln-tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .ln-tabs a {
+    padding: 7px 13px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: 600;
+    background: #e7f0f6;
+    color: #245d86;
+  }
+  .ln-tabs a.on {
+    background: #245d86;
+    color: #ffffff;
+  }
+  .ln-search {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .ln-search input {
+    max-width: 320px;
+  }
+  .ln-search button {
+    margin: 0;
+  }
+  .tablewrap {
+    overflow-x: auto;
+  }
+  .late {
+    color: #a23b3b;
+    font-weight: 700;
+  }
+  .pill {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #e7f0f6;
+    color: #245d86;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pill.Open {
+    background: #fff2d6;
+    color: #7a5200;
+  }
+  .pill.Archived {
+    background: #eceff2;
+    color: #5d6b78;
+  }
+  .ln-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 4px 18px;
+  }
+  .ln-grid button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  dl.facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 18px;
+    margin: 0;
+  }
+  dl.facts dt {
+    color: #697b8d;
+  }
+  dl.facts dd {
+    margin: 0;
+  }
+  .log-entry {
+    padding: 8px 0;
+    border-bottom: 1px solid #eaf0f5;
+  }
+</style>
+
+{% if mode == 'list' %}
+  <h1 style="margin-bottom:4px">Loaners</h1>
+  <p class="muted" style="margin:0 0 14px">Stock items lent to customers. Open loans are listed first, longest out at the top;
+    a loan past its due date is in red. To lend an item, open it and use <b>Loan out</b>.</p>
+  <div class="ln-tabs">
+    {% for key, label in shows %}
+      <a href="/loaners?show={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="{% if key == show %}on{% endif %}">{{ label }}{% if key != 'all' %} ({{ counts.get(label, 0) }}){% endif %}</a>
+    {% endfor %}
+  </div>
+  <form class="ln-search" method="get" action="/loaners">
+    <input type="hidden" name="show" value="{{ show }}">
+    <input name="q" value="{{ q }}" placeholder="Customer, serial, model, estimate # or LN-">
+    <button>Search</button>
+  </form>
+  {% if overdue_n %}
+    <div class="msg">{{ overdue_n }} open loan{{ 's' if overdue_n != 1 }} past the due date.</div>
+  {% endif %}
+  <div class="panel tablewrap">
+    <table>
+      <tr><th>Loan</th><th>Customer</th><th>Item</th><th>Serial</th><th>Rep</th><th>Estimate #</th><th>Out</th><th>Due</th><th>Days out</th><th>Status</th></tr>
+      {% for l in loans %}
+        <tr>
+          <td><a href="/loaners/{{ l.id }}"><b>{{ l.code }}</b></a></td>
+          <td>{% if l.client_id %}<a href="/clients/{{ l.client_id }}">{{ l.customer }}</a>{% else %}{{ l.customer or '—' }}{% endif %}</td>
+          <td>{% if l.unit_id %}<a href="/unit/{{ l.unit_id }}">{{ l.model or l.unit_code }}</a>{% else %}{{ l.model or '—' }}{% endif %}</td>
+          <td><span data-copy>{{ l.serial or '' }}</span></td>
+          <td>{{ l.rep_full or l.rep or '—' }}</td>
+          <td>{{ l.estimate or '—' }}</td>
+          <td style="white-space:nowrap">{{ l.out_date|day if l.out_date else '—' }}</td>
+          <td style="white-space:nowrap" class="{% if l.overdue %}late{% endif %}">{{ l.due_date|day if l.due_date else '—' }}</td>
+          <td>{{ l.days if l.days is not none else '—' }}</td>
+          <td><span class="pill {{ l.status }}">{{ l.status }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="10" class="muted">No loans here.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+
+{% else %}
+  <p class="muted" style="margin:0 0 6px"><a href="/loaners">← Loaners</a></p>
+  <h1 style="margin-bottom:4px"><span data-copy>{{ loan.code }}</span> <span class="pill {{ loan.status }}">{{ loan.status }}</span></h1>
+  <p class="muted" style="margin:0 0 14px">
+    {{ loan.model or 'Item' }}{% if loan.serial %} · S/N {{ loan.serial }}{% endif %} lent to {{ loan.customer or 'an unknown customer' }}
+    {% if loan.days is not none %}· {{ loan.days }} day{{ 's' if loan.days != 1 }} {{ 'out' if loan.status == 'Open' else 'on loan' }}{% endif %}
+  </p>
+  {% if loan.overdue %}
+    <div class="msg">Past its due date ({{ loan.due_date|day }}).</div>
+  {% endif %}
+  {% if loan.status == 'Archived' %}
+    <div class="msg">Archived when the old sheet was imported: it was still open after more than 6 months.</div>
+  {% endif %}
+
+  <div class="panel">
+    <dl class="facts">
+      <dt>Customer</dt><dd>{% if client %}<a href="/clients/{{ client.id }}">{{ client.client_code }} · {{ client.name }}</a>{% else %}{{ loan.customer or '—' }}{% endif %}</dd>
+      <dt>Stock item</dt><dd>{% if unit %}<a href="/unit/{{ unit.id }}">{{ unit.inventory_code or 'stock item #' ~ unit.id }}</a> · {{ unit.product_raw }} · now {{ unit.status }}{% if unit.physical_location %} at {{ unit.physical_location }}{% endif %}{% else %}Not matched to a stock item{% if loan.serial %} (no stock item has serial {{ loan.serial }}){% endif %}{% endif %}</dd>
+      <dt>Rep</dt><dd>{{ rep_label or '—' }}</dd>
+      <dt>Estimate #</dt><dd>{{ loan.estimate or '—' }}</dd>
+      <dt>Out</dt><dd>{{ loan.out_date|day if loan.out_date else '—' }}</dd>
+      <dt>Due</dt><dd>{{ loan.due_date|day if loan.due_date else '—' }}</dd>
+      <dt>Returned</dt><dd>{{ loan.returned_date|day if loan.returned_date else '—' }}</dd>
+      <dt>Notes</dt><dd>{{ loan.notes or '—' }}</dd>
+    </dl>
+  </div>
+
+  {% if can('loaner_manage') %}
+    {% if loan.status == 'Open' %}
+      <div class="panel">
+        <h2 style="margin:0 0 6px;font-size:17px">Return</h2>
+        <form method="post" action="/loaners/{{ loan.id }}/return" class="ln-grid">
+          <div><label>Returned on</label><input type="date" name="returned_date" value="{{ today }}"></div>
+          {% if unit and unit.status == 'On loan' %}
+            <div><label>Back to shelf</label><input name="location" data-combo="dl-places" data-strict required autocomplete="off" placeholder="Pick a shelf"></div>
+          {% endif %}
+          <div><label>Note (optional)</label><input name="note" maxlength="500" placeholder="Condition, who received it"></div>
+          <button>Mark returned</button>
+        </form>
+      </div>
+    {% endif %}
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Edit</h2>
+      <form method="post" action="/loaners/{{ loan.id }}/edit" class="ln-grid">
+        <div><label>Customer</label><input name="customer" value="{% if client %}{{ client.client_code }} · {{ client.name }}{% endif %}" data-combo="customers" data-strict autocomplete="off" placeholder="{{ loan.customer or 'Pick a customer' }}"></div>
+        <div><label>Rep</label>
+          <select name="rep">
+            <option value="">—</option>
+            {% for r in reps %}<option value="{{ r.username }}" {% if r.username == loan.rep %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+            {% if loan.rep and loan.rep not in reps|map(attribute='username')|list %}<option value="{{ loan.rep }}" selected>{{ loan.rep }}</option>{% endif %}
+          </select>
+        </div>
+        <div><label>Estimate #</label><input name="estimate" value="{{ loan.estimate or '' }}" maxlength="60"></div>
+        <div><label>Out on</label><input type="date" name="out_date" value="{{ (loan.out_date or '')[:10] }}"></div>
+        <div><label>Due back</label><input type="date" name="due_date" value="{{ (loan.due_date or '')[:10] }}"></div>
+        <div style="grid-column:1/-1"><label>Notes</label><input name="notes" value="{{ loan.notes or '' }}" maxlength="2000"></div>
+        <button class="secondary">Save changes</button>
+      </form>
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Log</h2>
+    {% for e in entries %}
+      <div class="log-entry"><b>{{ e.text }}</b> <span class="muted">· {{ e.at|daytime }}{% if e.actor %} · {{ e.actor }}{% endif %}</span></div>
+    {% else %}
+      <p class="muted">Nothing logged yet.</p>
+    {% endfor %}
+  </div>
+{% endif %}

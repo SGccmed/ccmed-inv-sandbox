@@ -220,6 +220,9 @@ NEW_COLUMNS = [
     ('inbound_carrier', 'TEXT'),    # v1.20: the partner's shipment back to the office
     ('inbound_tracking', 'TEXT'),
     ('inbound_shipped_at', 'TEXT'),
+    ('partner', 'TEXT'),            # v1.27: the repair partner (vendor) the unit went to, and our PO to them
+    ('partner_po', 'TEXT'),
+    ('import_key', 'TEXT'),         # v1.27: which old-sheet row the ticket came from (re-imports match on it)
 ]
 # v1.09: a work-log entry can be a "ticket update" with the day worked, start/end time and costs.
 LOG_COLUMNS = [('work_date', 'TEXT'), ('work_start', 'TEXT'), ('work_end', 'TEXT'), ('hours', 'REAL'),
@@ -697,6 +700,10 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
                 changes['inbound_carrier'] = carrier or None
             if 'inbound_tracking' in f:
                 changes['inbound_tracking'] = text('inbound_tracking')[:100] or None
+            if 'partner' in f:                                  # v1.27
+                changes['partner'] = text('partner')[:120] or None
+            if 'partner_po' in f:
+                changes['partner_po'] = text('partner_po')[:60] or None
         if can('repair_assign') and 'assigned_to' in f:
             changes['assigned_to'] = text('assigned_to') or None
         if can('repair_eval') and 'eval_findings' in f:
@@ -829,7 +836,8 @@ LABELS = {'manufacturer': 'manufacturer', 'model': 'model', 'part_number': 'part
           'eval_findings': 'eval summary', 'quoted_price': 'quoted price', 'estimate_number': 'estimate number',
           'invoice_number': 'invoice number', 'warranty': 'warranty', 'warranty_of_id': 'warranty link',
           'resolution': 'resolution', 'carrier': 'carrier', 'tracking_number': 'tracking number',
-          'inbound_carrier': 'partner carrier', 'inbound_tracking': 'partner tracking number'}
+          'inbound_carrier': 'partner carrier', 'inbound_tracking': 'partner tracking number',
+          'partner': 'partner', 'partner_po': 'PO to partner'}
 QUIET = {'eval_findings', 'quoted_price', 'client_id', 'warranty_of_id'}   # logged without values
 
 

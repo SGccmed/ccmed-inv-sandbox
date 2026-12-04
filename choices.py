@@ -17,12 +17,14 @@ SHELVES = [f'{row}{n}' for row in 'ABC' for n in range(1, 5)]          # A1 ... 
 STATUS_LOCATIONS = {'Loan': 'On loan', 'Rental': 'Rental'}              # these locations set the status
 
 # Every location, in the order the drop-down shows them.
-LOCATIONS = SHELVES + ['T1', 'UG', '2D', 'Loan', 'Rental', 'Repair', 'ACER', 'LEN', 'INT', 'PBO']
+LOCATIONS = SHELVES + ['T1', 'UG', '2D', 'Loan', 'Rental', 'Repair', 'ACER', 'LEN', 'INT', 'PBO',
+             'F3', 'F4', 'F5']   # v1.27: F3-F5 = the core shelves (Jake's core list)
 # Places a unit can physically sit: everything except Loan and Rental. Used for cores, customer repairs,
 # and for technicians (who don't handle loaners or rentals).
 PLACES = [loc for loc in LOCATIONS if loc not in STATUS_LOCATIONS]
 
-MANUFACTURERS = ['GE', 'Philips', 'Canon/Toshiba', 'SonoSite', 'BK', 'Siemens/Acuson', 'Samsung']
+MANUFACTURERS = ['GE', 'Philips', 'Canon/Toshiba', 'SonoSite', 'BK', 'Siemens/Acuson', 'Samsung',
+                 'Stryker', 'Olympus', 'Ventec', 'BD']   # v1.27: makes on the non-ultrasound inventory sheet
 # Other ways people type the same make. Keys are lower case with spaces, dashes and slashes removed.
 MANUFACTURER_ALIASES = {
     'gehealthcare': 'GE',
@@ -33,6 +35,8 @@ MANUFACTURER_ALIASES = {
     'siemens': 'Siemens/Acuson', 'acuson': 'Siemens/Acuson', 'siemensacu': 'Siemens/Acuson',
     'siemenshealthineers': 'Siemens/Acuson',
     'samsungmedison': 'Samsung',
+    'bdcaesareamedical': 'BD', 'becton': 'BD', 'bectondickinson': 'BD', 'caesareamedical': 'BD',   # v1.27
+    'olympusmedical': 'Olympus', 'strykerinstruments': 'Stryker',
 }
 
 

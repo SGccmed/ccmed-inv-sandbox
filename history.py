@@ -22,7 +22,7 @@ from auth import can
 NEW_COLUMNS = [('units', 'received_by', 'TEXT'), ('core_items', 'source_unit_id', 'INTEGER'),
                ('core_items', 'received_by', 'TEXT'), ('movements', 'actor', 'TEXT'),
                ('receiving_batches', 'created_by', 'TEXT')]
-CLOSED_CORE_STAGES = ('Converted to Stock', 'Returned to Stock')
+CLOSED_CORE_STAGES = ('Converted to Stock', 'Returned to Stock', 'Archived')
 
 
 def ensure_history_schema(c):

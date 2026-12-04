@@ -95,6 +95,8 @@ PERMISSIONS = {
     "errors_view":    {_SA, _A},              # v1.24: the Error log (/admin/errors)
     "backup":         {_SA},
     "restore":        {_SA, _A},            # Nov 25, 2026: Admins too (data only; accounts are kept, see app.py)
+    "import_data":    {_SA, _A},              # v1.27: Admin → Import data (old Excel sheets, preview first; importer.py)
+    "loaner_manage":  {_SA, _A, _S, _SH},     # v1.27: loan an item out, edit a loan, mark it returned (loaners.py)
 }
 
 
@@ -338,6 +340,13 @@ ENDPOINT_PERMISSIONS = {
     ("users", "*"): "users_manage",
     ("repair_quote_new", "*"): "quick_quote",
     ("error_log_page", "*"): "errors_view",
+    # v1.27: imports (importer.py) and loaners (loaners.py)
+    ("import_home", "*"): "import_data", ("import_upload", "*"): "import_data", ("import_batch", "*"): "import_data",
+    ("import_kind", "*"): "import_data", ("import_columns", "*"): "import_data", ("import_rows", "*"): "import_data",
+    ("import_apply", "*"): "import_data", ("import_skip", "*"): "import_data", ("import_customers", "*"): "import_data",
+    ("import_log", "*"): "import_data", ("import_backup", "*"): "import_data",
+    ("loaners_list", "*"): "restricted_stock", ("loaner_detail", "*"): "restricted_stock",
+    ("loaner_edit", "*"): "loaner_manage", ("loaner_return", "*"): "loaner_manage", ("unit_loan_out", "*"): "loaner_manage",
 }
 
 def register_auth(app, conn):

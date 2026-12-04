@@ -457,11 +457,11 @@
   {% set sb_view = request.args.get('view', 'Active') %}
   {% set sb_n = sidebar_counts() %}
   {% set sb_inv_views = ('Active', 'Sold archive', 'All') %}
-  {% set sb_inv_here = sb_path.startswith('/inventory') or sb_path.startswith('/unit/') %}
+  {% set sb_inv_here = sb_path.startswith('/inventory') or sb_path.startswith('/unit/') or sb_path.startswith('/loaners') %}
   {% set sb_rep_here = sb_path.startswith('/repairs') or sb_path.startswith('/cores') %}
   {% set sb_ref_here = sb_path.startswith('/clients') or (sb_path.startswith('/products') and not sb_path.startswith('/products/admin')) %}
   {% set sb_ship_here = sb_path.startswith('/shipping') %}
-  {% set sb_adm_here = sb_path.startswith('/users') or sb_path.startswith('/products/admin') or sb_path.startswith('/admin/errors') %}
+  {% set sb_adm_here = sb_path.startswith('/users') or sb_path.startswith('/products/admin') or sb_path.startswith('/admin/errors') or sb_path.startswith('/admin/import') %}
   <div class="ccm-top">
     <a href="/" class="ccm-brand" title="CC Medical · Home"><span class="ccm-full ccm-logo"><img src="/assets/ccmed-logo.svg" alt="CC Medical"></span><span class="ccm-short ccm-logo"><img src="/assets/ccmed-mark.svg" alt="CC Medical"></span></a>
     <small class="ccm-ws">Inventory Workspace</small>
@@ -484,7 +484,7 @@
         {% endif %}
         <a class="ccm-link {% if (sb_path == '/inventory' and sb_view in sb_inv_views) or sb_path.startswith('/unit/') %}on{% endif %}" href="/inventory"><span>Inventory</span></a>
         {% if can('restricted_stock') %}
-          <a class="ccm-link {% if sb_path == '/inventory' and sb_view == 'On loan' %}on{% endif %}" href="/inventory?view=On%20loan"><span>Loaners</span><span class="ccm-count">{{ sb_n.get('On loan', 0) }}</span></a>
+          <a class="ccm-link {% if sb_path.startswith('/loaners') or (sb_path == '/inventory' and sb_view == 'On loan') %}on{% endif %}" href="/loaners"><span>Loaners</span><span class="ccm-count">{{ sb_n.get('loans', 0) }}</span></a>
           <a class="ccm-link {% if sb_path == '/inventory' and sb_view == 'Rental' %}on{% endif %}" href="/inventory?view=Rental"><span>Rental</span><span class="ccm-count">{{ sb_n.get('Rental', 0) }}</span></a>
         {% endif %}
         <a class="ccm-link {% if sb_path == '/inventory' and sb_view == 'Pending review' %}on{% endif %}" href="/inventory?view=Pending%20review"><span>Pending</span><span class="ccm-count {% if sb_n.get('Pending review') %}yellow{% endif %}">{{ sb_n.get('Pending review', 0) }}</span></a>
@@ -540,6 +540,9 @@
           {% endif %}
           {% if can('errors_view') %}
             <a class="ccm-link {% if sb_path.startswith('/admin/errors') %}on{% endif %}" href="/admin/errors"><span>Error log</span></a>
+          {% endif %}
+          {% if can('import_data') %}
+            <a class="ccm-link {% if sb_path.startswith('/admin/import') %}on{% endif %}" href="/admin/import"><span>Import data</span></a>
           {% endif %}
         </div>
       </div>

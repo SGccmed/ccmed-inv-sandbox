@@ -51,6 +51,8 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `review.py` | The Needs Review rules (v1.24): which stock items need a person to look at them, and why |
 | `errors.py` | What staff see when something goes wrong (v1.24): the /error page, friendly "not found" pages, the Admin error log |
 | `history.py` | The stock item's Product history (newest first) and Send to repair |
+| `importer.py`, `imports.html` | Admin → **Import data** (v1.27): bring the old Excel sheets in, with a preview of every row first, and the import log |
+| `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
 | `costs.py` | Cost adjustments (Admins): corrects a cost or quoted price with a required reason, keeps the history |
 | `cores.py` | Core repairs: ticket updates, statuses, costs, converting to stock |
 | `formatting.py` | Pacific-time dates ("Oct 30, 2026"), safe display of rich text notes, work hours, sortable column headers |
@@ -83,6 +85,7 @@ Each account has one or more roles. The full rules are in `PERMISSIONS` in `auth
 
 - **SuperAdmin**: everything, plus Admin accounts and database backups. Restoring a file that contains accounts replaces the accounts too.
 - **Admin**: all inventory, customers, catalog and settings, linking customers to Salesforce, restoring the database (data only; accounts are kept). Manages Sales, Shipping and Technician accounts.
+- Admins and SuperAdmins also run **Import data** (v1.27).
 - **Sales**: customers, repair tickets, repair pricing and approvals, inventory lookups and purchase costs; writes repair reports while they're drafts and fills in the quote (v1.25).
 - **Shipping**: receiving, shelf moves, repair tickets, shipping repairs back (Ready to Ship to Shipped) and closing them once shipped.
 - **Technician**: repair evaluation and repair work, ticket updates on repairs and cores (can enter parts costs but not see amounts), shelf moves, opening their own repair tickets (assigned to themselves). Can read the Product Database, Active and All lists, but has no Sold, Loaners or Rental lists; a single record still opens from search results or a serial alert. On a repair ticket a technician edits eval findings, location, assignment and updates; serial, model, part number, manufacturer, customer and RMA corrections are for Shipping, Sales or Admin. No costs or prices.
@@ -90,6 +93,31 @@ Each account has one or more roles. The full rules are in `PERMISSIONS` in `auth
 **View as (SuperAdmin):** the *View as…* menu at the bottom of the sidebar shows the app exactly as an Admin, Sales, Shipping or Technician account would see it. A yellow box shows while it's on; *Back to SuperAdmin* switches back.
 
 There is always at least one active SuperAdmin, and nobody can change their own access.
+
+**Loans (v1.27):** SuperAdmins, Admins, Sales and Shipping lend stock items out, edit loans and mark them returned; technicians don't see loans.
+
+## Loaners (since v1.27)
+
+Every loan is a record (LN-00001): the customer, the sales rep, the estimate number, the stock item and its serial, the day it went out, an optional due date, the day it came back, and notes, with a log of every change.
+
+- **Loaners** in the sidebar (Inventory group) lists the loans: Open first, longest out at the top, with how many days each has been out; a loan past its due date is in red. Tabs for Returned, Archived and All, and a search box (customer, serial, model, estimate # or LN-). The sidebar count is the number of open loans.
+- **Lending an item:** open the stock item and use **Loan out** (customer, rep, estimate #, due date, notes). The item moves to the Loan location and shows as On loan.
+- **Getting it back:** open the loan and use **Mark returned**, picking the shelf it goes back to. The item is Active on that shelf again, and the move shows in its Product history.
+- A customer's page has a **Loaners** tab, and a stock item's page shows its open loan and earlier ones.
+- Loans brought in from the old Loaners sheet keep the sheet's details; a loan that was still open after more than 6 months comes in as **Archived**.
+
+## Import data (since v1.27)
+
+**Admin → Import data** (Admins and SuperAdmins) brings the old Excel sheets into the app. Nothing is saved until you've checked a sheet and clicked **Import**.
+
+1. **Upload** one sheet or several at once. Each tab is matched to what it holds, from the file name and its columns: ultrasound stock, other (non-ultrasound) stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners. You can change the match, or leave a tab out. Owed cores and returns to vendors aren't imported yet (v1.28); summary tabs (Count, Analysis) are left out.
+2. **Work down the steps.** They go in a set order (stock → cores on shelves → customers → customer repairs at vendors → our items at vendors → loaners) so later sheets can link to what earlier ones brought in. Each step opens once the ones above it are done.
+3. **Columns:** check which sheet column fills each field (a few values from the sheet are shown), and what each value in a location column means (SOLD, LOANER, PENDING, a shelf, or keep as typed). Your choices are remembered for the next import.
+4. **Preview:** every row is marked **New**, **Archive** (closed, or open for more than 6 months), **Link** (added to a record already here), **Already here**, **Problem** or **Skip**, with the reason.
+5. **Customers:** every customer name in the sheets is listed once. The same name written differently is one customer; for a close name the app asks **"Do you mean …?"** (Yes is ticked only for near-identical spellings). A name that's only a number is created and flagged to check. Your answers are remembered, so the next import matches those names straight away.
+6. **Import.** Before the first import of an upload the app keeps a **backup** of the data (download it from the upload's page). If an import goes wrong, restore that backup at Restore database; there's no undo button.
+
+**Importing again:** the app wins. A row that's already in the app is never changed; where the sheet and the app disagree (a different shelf, say), the difference is listed in the **Import log** (Differences). The manufacturer is worked out from the model when a sheet doesn't have one, serial numbers are pulled out of barcode text, and vendor names spelled different ways become one.
 
 ## Needs Review (since v1.24)
 
@@ -134,6 +162,7 @@ Each customer repair is a ticket with one owner at each stage, like an IT helpde
 - **Moving a ticket:** the Status update drop-down lists only the stages your role can move it to (it's the team whose turn it is); Admins also get "Admin: any stage", including reopening a closed ticket. Every move, update and edit goes in the ticket's work log with who and when; an update that also changes the stage is one entry.
 - **Shipping a repair:** choosing **Shipped** asks for the carrier (UPS, FedEx, USPS, DHL, Freight, Courier, Customer pickup, Hand delivered, Other) and the tracking number (not needed for pickup or hand delivery). Both are saved on the ticket with a link to the carrier's tracking page, and listed under **Recently shipped** on the Shipping queue for 14 days. Shipping, Sales and Admins can correct them under Ticket details.
 - **Partner (outsourced) repairs (since v1.20):** before approval, At Partner → **Eval Complete** brings the partner's evaluation back to Sales to quote. After approval the drop-down offers the ways back instead: **Returning from Partner** (coming back to the office; asks for the partner's carrier and tracking number) or **Shipped** (the partner ships straight to the customer). Sales or Shipping can make those moves. A second evaluation is still possible under "Additional eval / re-quote". Returning tickets are listed on the Shipping queue's **Inbound** tab; when one arrives Shipping moves it to Ready to Ship, or to In Repair if a tech should inspect it first (Ready to Ship can also go to In Repair for an inspection).
+- **Repair partner (v1.27):** Ticket details has a **Repair partner** section with the partner (vendor) and our PO to them, for tickets At Partner (and any ticket brought in from the old outsourced-repairs sheet). Shipping, Sales and Admins can change them; changes are logged.
 - **Tracking at a glance:** a ticket with tracking shows it under the guide text, with links, and an **Edit tracking** link that jumps to the fields in Ticket details (corrections are saved with Save details and logged).
 - **Repair report (Eval report tab; laid out like the office's Probe Repair Quotation since v1.25):** in the order of the office spreadsheet:
   - **Customer** (company, address, contact, email from the customer record; repair number = RMA; **P.O. #**, blank prints "N/A"; date) and **Part information** (part number, description from the Product Database, serial, manufacturer), all filled in by themselves.
@@ -169,6 +198,8 @@ A core is worked like a ticket. Technicians post **ticket updates**: the day wor
 | On Hold | Paused for another reason, including cores we can't fix right now (doesn't age) |
 | Ready for Stock | Fixed and tested; the update that sets it is the QC sign-off |
 | Converted to Stock | An Admin converted it into a CC stock item carrying the full cost |
+| At Vendor | Out at a repair vendor (doesn't age). The core page's **At vendor** box holds the vendor, our PO and the vendor's RMA (v1.27) |
+| Archived | Brought in from the old sheets as history: closed on the sheet, or still open after more than 6 months (v1.27). Can't be changed |
 | Returned to Stock | A stock item that was sent to repair is back on a shelf (same item and ID), with the repair costs added to its cost |
 
 **Sending stock to repair (since v1.15):** on a stock item's page, Admin, Sales and Shipping can **Send to repair** with a short reason. That opens a core repair ticket linked to the item and moves the item to the Repair location (its status doesn't change; the page shows "In repair" with a link). Technicians work it like any core. At Ready for Stock an Admin clicks **Return to stock** and picks the shelf: the same item goes back with the repair costs added to its cost. One open repair per item at a time. Customer units come in as customer repair tickets as before.
@@ -188,10 +219,10 @@ Every customer, location, manufacturer and model field is a type-to-search drop-
 - **Model / Product** suggests products from the Product Database (name, manufacturer, type), narrowed to the manufacturer you picked. Picking one fills in a blank manufacturer and ties the stock item straight to that product. You can still type a model that isn't in the catalog: on + New Inventory a yellow note warns it won't appear on a product page, and a stock (CC) item saved that way goes to **Needs review** (Loan/Rental items keep their status but get the same review note). Once the product is added to the Product Database, the item links to it and leaves Needs review by itself.
 - **Nothing typed is lost:** if + New Inventory, a new repair ticket or Request this item finds a problem when you save, the form comes back with everything you entered and a message saying what to fix (on + New Inventory the item is outlined in red).
 
-- **Locations** must come from the list: A1–A4, B1–B4, C1–C4, T1, UG, 2D, Loan, Rental, Repair, ACER, LEN, INT, PBO. Anything else turns the field red and greys out the save button, and the server refuses it too. Typing in lower case is fine (`a1` is saved as `A1`).
+- **Locations** must come from the list: A1–A4, B1–B4, C1–C4, T1, UG, 2D, Loan, Rental, Repair, ACER, LEN, INT, PBO, F3, F4, F5 (the core shelves, v1.27). Anything else turns the field red and greys out the save button, and the server refuses it too. Typing in lower case is fine (`a1` is saved as `A1`).
 - **Loan and Rental** also set a stock item's status (On loan / Rental); moving it to any other location makes it Active again. They're only offered for stock (CC) items, and technicians can't move items to or from them. Cores and repair tickets use the other locations.
 - **Repair** is a single location for now; it can be split into racks later by adding them to the list.
-- **Manufacturers** are a fixed list too (since v1.11): GE, Philips, Canon/Toshiba, SonoSite, BK, Siemens/Acuson, Samsung. Common variants ("Cannon", "Toshiba", "Acuson", "Fujifilm SonoSite") are saved with the list's spelling; any other make is refused, so a wrong manufacturer can't end up on a record. To receive a make that isn't listed, add it to `MANUFACTURERS` in `choices.py` first. The field can still be left blank.
+- **Manufacturers** are a fixed list too (since v1.11): GE, Philips, Canon/Toshiba, SonoSite, BK, Siemens/Acuson, Samsung, and since v1.27 Stryker, Olympus, Ventec and BD (the non-ultrasound equipment). Common variants ("Cannon", "Toshiba", "Acuson", "Fujifilm SonoSite") are saved with the list's spelling; any other make is refused, so a wrong manufacturer can't end up on a record. To receive a make that isn't listed, add it to `MANUFACTURERS` in `choices.py` first. The field can still be left blank.
 - Records saved before v1.10/v1.11 keep their old location or manufacturer until someone changes that field.
 
 ## Notes and costs
@@ -216,6 +247,7 @@ Every date is shown in Pacific time as **Oct 30, 2026**; work logs and updates a
 - **A product's page** opens on **Stock**: the units we have, in three groups (Available, On loan / rental, Sold), each narrowed by location or serial and sorted by location, serial or newest. **Details** holds the manufacturer description, specs, OEM part numbers, compatibility and history. Admins use **Edit product** for all changes. Technicians only see what's available.
 - **Linking units to products**: each stock item is tied to its catalog product when its model matches the product's name (e.g. "GE C1-6-D REFURB" → GE C1-6-D). This happens on start-up, when items are received and when the catalog changes. The + New Inventory model box suggests catalog models, and each item's page links its product.
 - **Request this item** (on a product's page): quantity, optional customer, optional note. Requests are listed at the top of the Product Database page until someone ticks **Done**: an Admin, the person who asked, or the customer's sales rep. Recently closed requests can be shown again. (Email notifications and closing automatically when a unit is received are planned.)
+- **Product types:** Ultrasound systems, Ultrasound probes, Parts / accessories, and since v1.27 **Patient monitoring / Other** (the non-ultrasound equipment).
 - **Suggest a new product** is for adding models or OEM part numbers to the catalog; Admins approve these in Admin Mode.
 
 ## Search
@@ -280,7 +312,7 @@ Never enter real customer or inventory data while on the free plan.
 python seed_demo.py
 ```
 
-This builds `demo_inventory.db`: 67 stock items, 8 cores, 21 repair tickets (every stage and path), 11 customers and 28 products, all fake. It has no user accounts, so restoring it keeps the current logins.
+This builds `demo_inventory.db`: 67 stock items, 8 cores, 21 repair tickets (every stage and path), 11 customers, 28 products and a loan record for each item on loan (v1.27), all fake. It has no user accounts, so restoring it keeps the current logins.
 
 ## Run it on your own computer (Windows)
 

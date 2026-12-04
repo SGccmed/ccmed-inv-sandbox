@@ -271,9 +271,23 @@ for name, cid in client_ids.items():
 src = c.execute("SELECT serial FROM units WHERE inventory_code LIKE 'CC-%' AND serial<>'' ORDER BY id LIMIT 1").fetchone()[0]
 c.execute("UPDATE core_items SET serial=? WHERE id=(SELECT MIN(id) FROM core_items)", (src,))
 
+# v1.27: a loan record for every demo item that's On loan, plus two returned ones (loaners.py)
+import loaners as LN
+cl = c.execute('SELECT id, name FROM clients ORDER BY id').fetchall()
+for i, u in enumerate(c.execute("SELECT * FROM units WHERE status='On loan' ORDER BY id").fetchall()):
+    days = [12, 40, 75, 9, 130][i % 5]
+    lid = LN.create_loan(c, unit=u, client=cl[i % len(cl)], rep='sales', estimate=str(2400 + i), out_date=d(days),
+                         due_date=d(days - 30), notes='Demo loan.', actor='sales', when=ts(days))
+    LN.log(c, lid, f"Loaned out to {cl[i % len(cl)]['name']}", 'sales', ts(days))
+for i, u in enumerate(c.execute("SELECT * FROM units WHERE status='Active' ORDER BY id LIMIT 2").fetchall()):
+    lid = LN.create_loan(c, unit=u, client=cl[(i + 3) % len(cl)], rep='sales', estimate=str(2300 + i), out_date=d(90 + i * 20),
+                         due_date=d(60 + i * 20), returned_date=d(55 + i * 20), status='Returned', notes='Demo loan, returned.', actor='sales',
+                         when=ts(90 + i * 20))
+    LN.log(c, lid, 'Returned', 'sales', ts(55 + i * 20))
+
 P.link_units(c)      # tie stock items to their catalog products (v1.13)
 c.commit()
 counts = {t: c.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0] for t in
-          ['units', 'movements', 'repair_orders', 'customer_repairs', 'repair_log', 'core_items', 'core_transactions', 'products', 'clients', 'client_contacts', 'client_activity', 'users']}
+          ['units', 'movements', 'repair_orders', 'customer_repairs', 'repair_log', 'core_items', 'core_transactions', 'products', 'clients', 'client_contacts', 'client_activity', 'loaners', 'users']}
 c.close()
 print(f'Created {out}'); print(counts)

@@ -622,7 +622,7 @@
                 <a href="/cores?stage={{s|urlencode}}" class="{% if stage==s %}on{% endif %}">
                   <span>{{s}}</span>
                   <strong>{{counts.get(s,0)}}</strong>
-                  <small>{% if stages[s].hold %}on hold{% elif s in ('Converted to Stock', 'Returned to Stock') %}done{% else %}&nbsp;{% endif %}</small>
+                  <small>{% if stages[s].hold %}on hold{% elif s in closed_stages %}done{% else %}&nbsp;{% endif %}</small>
                 </a>
               {% endfor %}
             </div>
@@ -723,6 +723,22 @@
                 <span class="muted">Its cost stays on the stock item; the repair costs here are added to it when it's returned to stock.</span>
               </div>
             {% endif %}
+            {% if detail.vendor or detail.stage == 'At Vendor' %}
+              <div class="panel">
+                <strong>At vendor</strong>
+                <span class="muted">(v1.27) Who has it out for repair.</span>
+                {% if can('core_work') and detail.stage not in closed_stages %}
+                  <form method="post" action="/cores/{{detail.id}}/vendor" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:8px">
+                    <div><label>Vendor</label><input name="vendor" value="{{detail.vendor or ''}}" maxlength="120"></div>
+                    <div><label>PO #</label><input name="vendor_po" value="{{detail.vendor_po or ''}}" maxlength="120"></div>
+                    <div><label>Vendor RMA #</label><input name="vendor_rma" value="{{detail.vendor_rma or ''}}" maxlength="120"></div>
+                    <button>Save vendor details</button>
+                  </form>
+                {% else %}
+                  <div>{{detail.vendor or '—'}}{% if detail.vendor_po %} · PO {{detail.vendor_po}}{% endif %}{% if detail.vendor_rma %} · RMA {{detail.vendor_rma}}{% endif %}</div>
+                {% endif %}
+              </div>
+            {% endif %}
             <div class="guide">
               <strong>What happens now ({{detail.stage}}):</strong>
               {% if from_unit and detail.stage=='Ready for Stock' %}Fixed and tested; the update that set this status is the QC sign-off. An Admin returns it to stock: the same stock item goes back on a shelf with these costs added.{% else %}{{guide}}{% endif %}
@@ -732,6 +748,11 @@
               <div class="panel">
                 <strong>Converted to stock</strong> as
                 <a href="/unit/{{detail.converted_unit_id}}">stock item #{{detail.converted_unit_id}}</a>. This core can't be changed.
+              </div>
+            {% elif detail.stage=='Archived' %}
+              <div class="panel">
+                <strong>Archived.</strong> This came from the old sheets and was still open after more than 6 months, so it was
+                archived when it was imported. This ticket can't be changed.
               </div>
             {% elif detail.stage=='Returned to Stock' %}
               <div class="panel">
@@ -843,7 +864,7 @@
             {% if can('cost_adjust') or adjustments %}
               <div class="panel">
                 <h2>Cost adjustments</h2>
-                {% if can('cost_adjust') and detail.stage not in ('Converted to Stock', 'Returned to Stock') %}
+                {% if can('cost_adjust') and detail.stage not in closed_stages %}
                   <p class="muted" style="margin-top:0">Admins only. Corrects a recorded cost; the old and new amounts and your reason are kept here.</p>
                   <form method="post" action="/adjust-cost" class="adjust-form">
                     <input type="hidden" name="back" value="/cores/{{detail.id}}">

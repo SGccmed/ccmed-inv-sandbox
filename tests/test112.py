@@ -46,10 +46,11 @@ PAGES = {  # path: the item that should be highlighted (None = nothing)
     '/clients/new': 'Customers', '/products': 'Product Database', '/products/1': 'Product Database', '/products/request': 'Product Database',
     '/products/admin': 'Admin Mode', '/search?q=demo&all=1': None, '/users': 'Users', '/account/password': None,
     '/shipping': 'Shipping queue', '/admin/errors': 'Error log', '/repairs/quote/new': '+ New repair quote',   # v1.25
+    '/loaners': 'Loaners', '/admin/import': 'Import data',   # v1.27
 }
 EXPECT = {   # v1.25: + New repair quote in Repairs (not Shipping). v1.19: + New Inventory is back at the top of the Inventory group; Shipping group = Shipping queue
     'sgascoine': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New repair quote', 'Customer Repairs (RP)',
-                  'Core Repairs (CR)', 'Customers', 'Product Database', 'Shipping queue', 'Users', 'Admin Mode', 'Error log'],   # v1.24: Error log
+                  'Core Repairs (CR)', 'Customers', 'Product Database', 'Shipping queue', 'Users', 'Admin Mode', 'Error log', 'Import data'],   # v1.24: Error log; v1.27: Import data
     'sales': ['Home', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New repair quote', 'Customer Repairs (RP)', 'Core Repairs (CR)',
               'Customers', 'Product Database', 'Shipping queue'],
     'shipping': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', 'Customer Repairs (RP)',
@@ -83,7 +84,8 @@ side = re.search(r'<nav class="ccm-nav">(.*?)</nav>', html, re.S).group(1)
 def count_for(label):
     m = re.search(r'<span>' + re.escape(label) + r'</span><span class="ccm-count ?([a-z]*)"[^>]*>(\d+)</span>', side)
     return (m.group(1), int(m.group(2))) if m else None
-check(count_for('Loaners') == ('', n.get('On loan', 0)), f"loaners count {count_for('Loaners')}")
+loans_open = db.execute("SELECT COUNT(*) FROM loaners WHERE status='Open'").fetchone()[0]   # v1.27: open loan records
+check(count_for('Loaners') == ('', loans_open), f"loaners count {count_for('Loaners')}")
 check(count_for('Rental') == ('', n.get('Rental', 0)), f"rental count {count_for('Rental')}")
 check(count_for('Pending') == ('yellow', n['Pending review']) and n['Pending review'] > 0, f"pending {count_for('Pending')}")
 need = db.execute('SELECT COUNT(*) FROM units WHERE ' + __import__('review').NEEDS_REVIEW_SQL).fetchone()[0]   # v1.24: status or review rules

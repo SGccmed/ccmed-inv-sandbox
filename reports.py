@@ -42,7 +42,7 @@ CHECKLIST_ITEMS = ['Physical condition', 'Membrane/Lens', 'Cable/Strain Relief',
 MAX_EXTRA_ROWS = 4
 REPORT_TYPES = {'checklist': 'Inspection checklist', 'findings': 'Findings write-up'}
 MAX_EMAILS = 6
-CATEGORY_TITLES = {'PRB': 'Probe', 'SYS': 'System', 'PTS': 'Part'}
+CATEGORY_TITLES = {'PRB': 'Probe', 'SYS': 'System', 'PTS': 'Part', 'OTH': 'Equipment'}
 # Printed at the bottom of the quote; set CCM_COMPANY_LINE in Render to change it.
 COMPANY_LINE = os.environ.get('CCM_COMPANY_LINE') or 'CC Medical · 216 Ave. Fabricante, Ste 108, San Clemente, CA 92673 · (951) 264-8577'
 MAX_PHOTOS = 4                           # per group

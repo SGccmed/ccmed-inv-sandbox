@@ -234,7 +234,7 @@ DETAIL_PAGE = '''<p><a href="/clients">← Customers</a></p>
 <div class="toolbar" style="justify-content:space-between"><div><h1>{{c.name}}</h1><div class="muted">{{c.client_code}} · {{c.account_type or 'No type'}} · <span class="pill {{c.status}}">{{c.status}}</span>{% if c.account_owner %} · Owner: {{c.account_owner}}{% endif %}</div></div>
 <div class="toolbar">{% if can('client_edit') %}<a class="btn secondary" href="/clients/{{c.id}}/edit">Edit customer</a>{% endif %}{% if can('rma_create') %}<a class="btn" href="/repairs/new?client={{c.client_code|urlencode}}">+ New RMA</a>{% endif %}</div></div>
 <div class="cards"><div class="card"><span>Open repairs</span><strong>{{kpi.open}}</strong></div><div class="card"><span>Total repairs</span><strong>{{kpi.total}}</strong></div><div class="card"><span>Avg. repair turnaround</span><strong>{{kpi.avg_days if kpi.avg_days is not none else '—'}}{% if kpi.avg_days is not none %} <small>days</small>{% endif %}</strong></div><div class="card"><span>Contacts</span><strong>{{contacts|length}}</strong></div><div class="card"><span>Customer since</span><strong style="font-size:17px">{{c.created_at|day}}</strong></div></div>
-<nav class="tabs"><a href="#overview" class="on">Overview</a><a href="#contacts">Contacts ({{contacts|length}})</a><a href="#repairs">Repairs ({{repairs|length}})</a><a href="#loaners">Loaners</a><a href="#sales">Sales</a><a href="#history">Full history ({{timeline|length}})</a></nav>
+<nav class="tabs"><a href="#overview" class="on">Overview</a><a href="#contacts">Contacts ({{contacts|length}})</a><a href="#repairs">Repairs ({{repairs|length}})</a><a href="#loaners">Loaners ({{loans|length}})</a><a href="#sales">Sales</a><a href="#history">Full history ({{timeline|length}})</a></nav>
 
 <div class="tab on" id="t-overview"><section><div class="grid"><div class="wide" style="grid-column:span 2"><dl>
 <dt>Main phone</dt><dd>{{c.phone or '—'}}</dd><dt>Main email</dt><dd>{% if c.email %}<a href="mailto:{{c.email}}">{{c.email}}</a>{% else %}—{% endif %}</dd><dt>Website</dt><dd>{{c.website or '—'}}</dd>
@@ -250,7 +250,7 @@ DETAIL_PAGE = '''<p><a href="/clients">← Customers</a></p>
 
 <div class="tab" id="t-repairs"><section><h2>Customer repairs (RMAs)</h2><div style="overflow:auto"><table><tr><th>Inventory ID</th><th>RMA</th><th>Equipment</th><th>Serial</th><th>Stage</th><th>Received</th><th>Closed</th><th>Assigned</th></tr>{% for r in repairs %}<tr><td>{{r.inventory_code or 'Legacy'}}</td><td><a href="/repairs/{{r.id}}"><strong>{{r.rma}}</strong></a></td><td>{{r.manufacturer or ''}} {{r.model or ''}}</td><td>{{r.serial or ''}}</td><td><span class="pill">{{r.stage}}</span></td><td>{{r.received_date|day}}</td><td>{{r.completed_at|day if r.completed_at else ''}}{% if r.resolution %} · {{r.resolution}}{% endif %}</td><td>{{r.assigned_to or r.technician or ''}}</td></tr>{% else %}<tr><td colspan="8">No repairs for this customer.</td></tr>{% endfor %}</table></div></section></div>
 
-<div class="tab" id="t-loaners"><section><h2>Loaners</h2><p class="muted">Loaner tracking is the next module to be built. Loaners sent to this customer will be listed here.</p></section></div>
+<div class="tab" id="t-loaners"><section><h2>Loaners</h2>{% if loans %}<div style="overflow:auto"><table><tr><th>Loan</th><th>Item</th><th>Serial</th><th>Rep</th><th>Out</th><th>Returned</th><th>Status</th></tr>{% for l in loans %}<tr><td><a href="/loaners/{{l.id}}"><strong>{{l.code}}</strong></a></td><td>{% if l.unit_id %}<a href="/unit/{{l.unit_id}}">{{l.model or ''}}</a>{% else %}{{l.model or ''}}{% endif %}</td><td>{{l.serial or ''}}</td><td>{{l.rep or ''}}</td><td>{{l.out_date|day if l.out_date else '—'}}</td><td>{{l.returned_date|day if l.returned_date else '—'}}</td><td><span class="pill">{{l.status}}</span></td></tr>{% endfor %}</table></div>{% else %}<p class="muted">No loans to this customer. Lend a stock item from its page (Loan out).</p>{% endif %}</section></div>
 <div class="tab" id="t-sales"><section><h2>Sales</h2><p class="muted">Sales records will be listed here once sales tracking is built.</p></section></div>
 
 <div class="tab" id="t-history"><section><h2>Full history</h2><form class="toolbar" onsubmit="return false"><div><label>Show</label><select id="hf" onchange="filt()"><option value="">Everything</option><option>Activity</option><option>Repair</option><option>System</option></select></div></form>
@@ -461,6 +461,7 @@ def register_client_routes(app, conn):
             from datetime import date
             avg = round(sum(max(0, (datetime.fromisoformat(r['completed_at']).date() - date.fromisoformat(r['received_date'])).days) for r in done) / len(done), 1)
         kpi = {'open': sum(1 for r in repairs if r['stage'] != 'Closed'), 'total': len(repairs), 'avg_days': avg}
+        loans = c.execute("SELECT * FROM loaners WHERE client_id=? ORDER BY CASE status WHEN 'Open' THEN 0 ELSE 1 END, COALESCE(out_date, created_at) DESC", (cid,)).fetchall()  # v1.27
         c.close()
         return page(DETAIL_PAGE, c=cl, sf_url=salesforce_url(cl['salesforce_id']), contacts=contacts, primary=contacts[0] if contacts and contacts[0]['is_primary'] else None,
-                    repairs=repairs, timeline=timeline, kpi=kpi, kinds=ACTIVITY_KINDS)
+                    repairs=repairs, timeline=timeline, kpi=kpi, kinds=ACTIVITY_KINDS, loans=loans)

@@ -25,10 +25,11 @@ adm, sales, ship, tech = (login(u) for u in ('sgascoine', 'sales', 'shipping', '
 db = TK.conn()
 
 # ---- The lists ----
-want = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2', 'C3', 'C4', 'T1', 'UG', '2D', 'Loan', 'Rental', 'Repair', 'ACER', 'LEN', 'INT', 'PBO']
+want = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2', 'C3', 'C4', 'T1', 'UG', '2D', 'Loan', 'Rental', 'Repair', 'ACER', 'LEN', 'INT', 'PBO',
+        'F3', 'F4', 'F5']   # v1.27: core shelves F3-F5
 check(choices.LOCATIONS == want, f'locations {choices.LOCATIONS}')
-check('Loan' not in choices.PLACES and 'Rental' not in choices.PLACES and len(choices.PLACES) == 20, 'places')
-check(choices.MANUFACTURERS == ['GE', 'Philips', 'Canon/Toshiba', 'SonoSite', 'BK', 'Siemens/Acuson', 'Samsung'], 'manufacturers')
+check('Loan' not in choices.PLACES and 'Rental' not in choices.PLACES and len(choices.PLACES) == 23, 'places')
+check(choices.MANUFACTURERS == ['GE', 'Philips', 'Canon/Toshiba', 'SonoSite', 'BK', 'Siemens/Acuson', 'Samsung', 'Stryker', 'Olympus', 'Ventec', 'BD'], 'manufacturers')   # v1.27
 for typed, out in [('a1', 'A1'), (' c4 ', 'C4'), ('loan', 'Loan'), ('LOANER', 'Loan'), ('rental', 'Rental'), ('repair', 'Repair'),
                    ('2d', '2D'), ('pbo', 'PBO'), ('D1', None), ('B1/R2', None), ('R1', None), ('', None)]:
     check(choices.location(typed) == out, f'location({typed!r}) = {choices.location(typed)!r}')

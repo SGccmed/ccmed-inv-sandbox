@@ -599,6 +599,35 @@
                       Transfer</button></form>
                   </div>
                 {% endif %}
+                {% if can('restricted_stock') and (loans or (can('loaner_manage') and unit.status == 'Active')) %}
+                  <div class="actionbox">
+                    <h3>Loaner</h3>
+                    {% set open_loan = loans|selectattr('status', 'equalto', 'Open')|first %}
+                    {% if open_loan %}
+                      <p style="margin:0 0 6px">On loan to <b>{{ open_loan.customer or 'a customer' }}</b>{% if open_loan.out_date %} since {{ open_loan.out_date|day }}{% endif %}
+                        ({{ open_loan.days }} days){% if open_loan.due_date %}, due {{ open_loan.due_date|day }}{% endif %}:
+                        <a href="/loaners/{{ open_loan.id }}">{{ open_loan.code }}</a>{% if can('loaner_manage') %} (return it there){% endif %}.</p>
+                    {% elif can('loaner_manage') and unit.status == 'Active' %}
+                      <form method="post" action="/unit/{{unit.id}}/loan-out" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px">
+                        <input name="customer" data-combo="customers" data-strict required autocomplete="off" placeholder="Customer">
+                        <select name="rep">
+                          <option value="">Rep</option>
+                          {% for r in reps %}<option value="{{ r.username }}">{{ r.name }}</option>{% endfor %}
+                        </select>
+                        <input name="estimate" placeholder="Estimate #" maxlength="60">
+                        <input type="date" name="due_date" title="Due back (optional)">
+                        <input name="notes" placeholder="Notes (optional)" maxlength="2000">
+                        <button>Loan out</button>
+                      </form>
+                      <p class="muted" style="margin:6px 0 0">The item moves to the Loan location and shows as On loan until it's returned.</p>
+                    {% endif %}
+                    {% set past = loans|rejectattr('status', 'equalto', 'Open')|list %}
+                    {% if past %}
+                      <p class="muted" style="margin:6px 0 0">Earlier loans:
+                        {% for l in past[:5] %}<a href="/loaners/{{ l.id }}">{{ l.code }}</a> ({{ l.customer or '—' }}{% if l.out_date %}, {{ l.out_date|day }}{% endif %}){{ ', ' if not loop.last }}{% endfor %}{% if past|length > 5 %} and {{ past|length - 5 }} more{% endif %}</p>
+                    {% endif %}
+                  </div>
+                {% endif %}
                 {% if can('send_to_repair') and unit.status != 'Sold archive' %}
                   <div class="actionbox">
                     <h3>Send to repair</h3>

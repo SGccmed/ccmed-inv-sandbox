@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS stock_requests(          -- "Request this item" on a 
     client_id INTEGER, customer_name TEXT, note TEXT, requested_by TEXT NOT NULL, created_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'Open', closed_by TEXT, closed_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_stock_requests_status ON stock_requests(status);"""
-CATEGORIES={'SYS':'System','PRB':'Probe','PTS':'Part / accessory'}
+CATEGORIES={'SYS':'System','PRB':'Probe','PTS':'Part / accessory','OTH':'Patient monitoring / Other'}  # v1.27: OTH for the non-ultrasound stock
 def now_iso():return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
 # ---------- Linking stock items to catalog products (v1.13) ----------
@@ -83,7 +83,7 @@ def register_product_routes(app,conn,base):
   # Older databases were created without the part-number 'active' column.
   if 'active' not in {r['name'] for r in c.execute('PRAGMA table_info(product_part_numbers)')}:
    c.execute('ALTER TABLE product_part_numbers ADD COLUMN active INTEGER NOT NULL DEFAULT 1')
-  for code,label in [('SYS','Ultrasound Systems'),('PRB','Ultrasound Probes'),('PTS','Parts / Accessories')]:c.execute('INSERT OR IGNORE INTO product_categories(code,label) VALUES (?,?)',(code,label))
+  for code,label in [('SYS','Ultrasound Systems'),('PRB','Ultrasound Probes'),('PTS','Parts / Accessories'),('OTH','Patient Monitoring / Other')]:c.execute('INSERT OR IGNORE INTO product_categories(code,label) VALUES (?,?)',(code,label))
   for name in choices.MANUFACTURERS:c.execute('INSERT OR IGNORE INTO product_manufacturers(name) VALUES (?)',(name,))
   c.commit()
  def audit(c,pid,action,old,new):c.execute('INSERT INTO product_audit(product_id,action,old_value,new_value,actor) VALUES (?,?,?,?,?)',(pid,action,old,new,actor_name()))

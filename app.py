@@ -10,6 +10,7 @@ import choices  # the location and manufacturer pick lists (choices.py)
 import history  # product history on the stock item page, Send to repair (history.py, v1.15)
 import review  # v1.24: which stock items need review, and why (review.py)
 import theme, shipping  # Light/Dark/OLED themes (theme.py) and the Shipping queue placeholder (shipping.py), v1.16
+import loaners, importer  # v1.27: loan records (loaners.py) and Admin → Import data (importer.py)
 now_iso=R.now_iso
 BASE=Path(__file__).resolve().parent
 # The database location can be changed with the CCM_DB_PATH environment variable.
@@ -261,9 +262,11 @@ def unit(uid):
  rel=history.related(c,u);events=history.timeline(c,u,rel)
  product=c.execute('SELECT id,display_name FROM products WHERE id=?',(u['product_id'],)).fetchone() if u['product_id'] else None
  adjustments=costs.adjustments_for(c,f'/unit/{uid}') if can('view_cost') else []
+ loans=loaners.loans_for_unit(c,uid) if can('restricted_stock') else []  # v1.27
+ reps=loaners.staff_reps(c) if can('loaner_manage') else []
  c.close()
  return render_template_string(TEMPLATE,view=u['status'],unit=u,overview={},all_count=0,events=events,now_line=history.now_line(u,rel),rel=rel,
-  same_serial=rel['others'],adjustments=adjustments,product=product)
+  same_serial=rel['others'],adjustments=adjustments,product=product,loans=loans,reps=reps,today=date.today().isoformat())
 @app.post('/transfer/<int:uid>')
 def transfer(uid):
  # The new location must come from the list (choices.py). Loan and Rental also change the status;
@@ -416,8 +419,9 @@ def sidebar_helpers():
    n={r[0]:r[1] for r in c.execute('SELECT status,COUNT(*) FROM units GROUP BY status')}
    n['Needs review']=c.execute('SELECT COUNT(*) FROM units WHERE '+review.NEEDS_REVIEW_SQL).fetchone()[0]  # v1.24
    n['repairs']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage<>'Closed'").fetchone()[0]
-   n['cores']=c.execute("SELECT COUNT(*) FROM core_items WHERE stage NOT IN ('Converted to Stock','Returned to Stock')").fetchone()[0]
+   n['cores']=c.execute("SELECT COUNT(*) FROM core_items WHERE stage NOT IN ('Converted to Stock','Returned to Stock','Archived')").fetchone()[0]
    n['ship']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage='Ready to Ship'").fetchone()[0]
+   n['loans']=c.execute("SELECT COUNT(*) FROM loaners WHERE status='Open'").fetchone()[0]  # v1.27: open loan records
    return n
   finally:c.close()
  return {'sidebar_counts':sidebar_counts}
@@ -441,10 +445,13 @@ home.register_home_routes(app,conn,BASE)
 import reports  # eval reports on customer repair tickets (reports.py, v1.23)
 reports.register_report_routes(app,conn,BASE)
 costs.register_cost_routes(app,conn)
+loaners.register_loaner_routes(app,conn,BASE)  # v1.27
+importer.register_import_routes(app,conn,BASE,DB,new_inventory_code)  # v1.27
 
 def init_db():
  c=conn()
  c.executescript(SCHEMA);R.ensure_repair_schema(c);ensure_entry_schema(c);cores.ensure_core_schema(c);ensure_user_schema(c);ensure_client_schema(c);home.ensure_home_schema(c);costs.ensure_cost_schema(c);ensure_product_schema(c);history.ensure_history_schema(c);theme.ensure_theme_schema(c);reports.ensure_report_schema(c);review.ensure_review_schema(c);errors.ensure_error_schema(c)
+ loaners.ensure_loaner_schema(c);importer.ensure_import_schema(c)  # v1.27
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.
