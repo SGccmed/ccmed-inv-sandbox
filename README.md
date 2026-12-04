@@ -74,6 +74,8 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `requirements.txt` | Python packages: Flask, openpyxl, gunicorn, tzdata (time zones), nh3 (cleans rich text) |
 | `render.yaml` | **Not used yet.** Settings for the future paid Render plan |
 | `.gitignore` | Keeps the database, secrets and spreadsheets out of GitHub |
+| `tests/` | The automatic tests (see *Automatic tests* below). Not part of the running site |
+| `.github/workflows/tests.yml` | Tells GitHub to run the tests on every change |
 
 ## Staff roles
 
@@ -232,7 +234,7 @@ Salesforce stays the system for customers, contacts and tasks; this app owns inv
 - **One at a time:** Customers → open a customer → Edit → *Salesforce account ID*.
 - **In bulk (Admins):** Customers → **Link to Salesforce** (also in Product Database → Admin Mode). Upload a Salesforce report exported as CSV with **Account Name** and **Account ID** columns. The preview shows which customers will be linked, which are already linked, IDs that would change, names with no match, and bad rows. Nothing is saved until you click *Link selected customers*. Each link is recorded in the customer's history.
 - **Open in Salesforce:** set `CCM_SALESFORCE_URL` (for example `https://yourcompany.lightning.force.com`) and each linked customer page gets an *Open in Salesforce* link.
-- Keep real customer lists off the free sandbox. The demo data has fake IDs (`001DM…`), and `salesforce_demo_export.csv` is a fake export for testing the import.
+- Keep real customer lists off the free sandbox. The demo data has fake IDs (`001DM…`), and `tests/salesforce_demo_export.txt` is a fake export (CSV text) for testing the import.
 
 ## How the live site works (Render free plan)
 
@@ -243,6 +245,11 @@ GitHub is the master copy of the code. Render rebuilds the site automatically ev
 1. On GitHub, open the repo and choose **Add file → Upload files**.
 2. Drag in the changed files (they replace the old ones) and commit to `main`.
 3. In Render, watch the deploy log until it shows gunicorn "Listening" (a few minutes).
+4. On GitHub, check the commit's mark: a green ✓ means every test passed, a red ✗ means one failed (click it to see which).
+
+### Automatic tests
+
+Every change on GitHub runs the full test kit in `tests/` (GitHub Actions, about 5–10 minutes). The tests build fake demo data, make throwaway accounts with random names and passwords, click through every page as every role and try to break each form; nothing touches the live site. To run them on your own computer: `python tests/run_all.py` from the repo folder. Details are in `tests/README.md`.
 
 ### Render settings
 

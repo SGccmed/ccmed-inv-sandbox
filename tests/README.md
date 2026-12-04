@@ -1,0 +1,83 @@
+# CC Medical Inventory — test kit
+
+These scripts live in the repo's `tests/` folder (since Dec 4, 2026; before that only in the Claude Project). GitHub runs them on every change (`.github/workflows/tests.yml`): a green ✓ on a commit means all suites passed, a red ✗ means one failed (open the run to see which). The Claude Project keeps a copy in `claude/tests/`; GitHub wins if they differ. A Claude session that changes the app runs them before delivering and ships changed tests in the same zip.
+
+Nothing here is secret: the data is fake (`seed_demo.py`) and every account is random per run (`testkit.py`).
+
+## Files
+
+| File | What it does |
+|---|---|
+| `run_all.py` | Runs every suite below against a copy of the app. **Start here.** |
+| `test105.py` | v1.05 repair tickets: stage rules per role, queues, work log, RMA numbers, warranty, resolutions |
+| `test106.py` | v1.06 search (suggestions, single-match jump, results page) and Salesforce ID import/validation |
+| `test107.py` | v1.07 core ticket updates, cost visibility per role, Pacific date display, convert to stock |
+| `test109.py` | v1.09 home page, favorites/recent, view-as, technician limits, sortable columns, cost adjustments, Start/End time |
+| `test110.py` | v1.10 location and manufacturer pick lists: the lists, tidying, receiving, transfers (Loan/Rental status, technician limits), repair tickets, product requests |
+| `test110b.py` | v1.10 (part 2) manufacturers locked: refused on receiving, repair tickets and product forms; old values kept until changed |
+| `test111.py` | v1.11 "Customer" wording on every page for every role, supplier field gone, old Salesforce CSV headers still work, README has no secret-file details |
+| `test112.py` | v1.12 shared sidebar: same items per role on every page, highlight, counts and colours, inventory view picker, admin-only stock value |
+| `test113.py` | v1.13 product↔stock linking, product list columns/filters, product stock page (groups, location/serial filters, sort, tech limits), details tab, admin edit page, stock requests (who can close) |
+| `test114.py` | v1.14 app drop-downs on every page (no browser `list=`), live `/api/customers` lookup, receiving/new ticket/request forms keep what was typed on errors, picked product links directly, unknown model → Needs review and clears when the product is added |
+| `test115.py` | v1.15 Product history (who/when, newest first, costs hidden from tech/shipping), Send to repair permissions and Return to stock (same item, costs added), Repair record removed, converted stock not flagged against its own core, same-unit customer repairs linked both ways, one Cost box |
+| `test116.py` | v1.16 icon sidebar groups (Shipping group per role, alert dot, collapse), Shipping queue tabs and permissions, themes (saved per account, dark pages carry no light backgrounds, colour swap rules) |
+| `test117.py` | v1.17 one Ticket update on repairs (status drop-down, permissions, single log entry), Shipped carrier/tracking (required, links, Recently shipped, who can correct), close with resolution, links on repair and core updates, customer timeline, unsaved warning, "/" search, dark-theme time warning |
+| `test118.py` | v1.18 restore page: safety copy ticked by default, countdown markup, unticked without confirmation refused, safety download, skip with confirmation (no download, summary, still signed in). Nov 25, 2026: Admins can restore (accounts note shown), Sales can't, backup stays SuperAdmin-only, an Admin restoring a file with accounts leaves the site's accounts unchanged |
+| `test119.py` | v1.19 Shipping closes a Shipped ticket (not Sales/Tech, not other stages), Recently shipped Not closed / Closed, invoice # after closing, + New Inventory first in the Inventory group and gone from Shipping |
+| `test120.py` | v1.20 partner repairs: post-approval At Partner choices (Eval Complete grouped apart, still allowed), Shipping sends it back with required partner tracking (outbound untouched), Inbound tab and Shipping queue, arrival → In Repair inspection, Ready to Ship → In Repair, both trackings shown and corrected (logged; not by techs), first-trip choices |
+| `test121.py` | v1.21 Shipped shown as Admin / Shipping, in both the Admin and Shipping queues, admin tile; logo assets served and in the sidebar |
+| `test122.py` | v1.22 UI/UX markup and CSS: sidebar top order and left scroll bar, logo width, topbar text removed, sticky header CSS, customer list wrapper, copy targets on tickets/queue/stock/cores, flash messages marked for toasts on every template |
+| `test123.py` | v1.23 eval report: plain eval summary, report form order and auto-fill, who can edit, Reports to write tile/queue, photo groups (types, max 4 each, captions, remove, login), print page (light, watermark, footer + page numbers, DRAFT, order, facts without cells, previous repairs, attention, quote only for Sales/Admin), Draft → Final → Sent, locking, Admin reopen |
+| `salesforce_demo_export.txt` | Fake Salesforce export (CSV text) used by `test106.py`; named `.txt` because the repo never stores `.csv` files |
+| `testkit.py` | Random test accounts and password for every run; `python testkit.py <app folder> demo.db` adds three to a demo copy for the browser check |
+| `screenshots.js` | Real-browser check (Playwright): screenshots of the main pages for SuperAdmin, Technician and Sales on a phone, plus live checks of the time total and ☆ Favorite button |
+| `make_walkthrough.py` | Builds `walkthrough_inventory.db` (demo data + Walkthrough Demo Clinic + an old closed repair on serial WT-C16-0001) for the Staff Walkthrough doc |
+| `make_bigdemo.py` | Builds `bigdemo_inventory.db` from a walkthrough database: `python make_bigdemo.py <app folder> walkthrough_inventory.db bigdemo_inventory.db`. Adds more fake customers, 6–10 stock items per status, 6 cores per stage, 6+ repair tickets per stage, eval reports (Draft/Final/Sent with photos), stock requests, and deliberate problems (missing cost/serial/location, model not in catalog, repeated serial). For testing busy lists and edge cases |
+| `make_issuesdemo.py` | Builds `issues_inventory.db` from a walkthrough database: `python make_issuesdemo.py <app folder> walkthrough_inventory.db issues_inventory.db`. Writes 69 bad records straight into the database (messy data and records pointing at deleted ones), each marked `ISSUE:` in its notes; prints the checklist |
+| `crawl.py` | `python crawl.py <app folder> <copy of a db>`: opens every page reachable from Home as SuperAdmin, Admin, Sales, Shipping and Technician and lists any server errors with the traceback. Use it on `issues_inventory.db` and `bigdemo_inventory.db` |
+| `fmt.py` (project only) | Re-indents an HTML/Jinja template without changing what it renders (used in v1.04 to end the one-line HTML files). Needs `pip install jsbeautifier cssbeautifier` |
+
+v1.04 (README/format) and v1.08 (rich text editor, red negative-cost fields) were checked in the browser only; `screenshots.js` and `test109.py` cover the pieces of them that still matter.
+
+## Run the tests
+
+```
+pip install -r requirements.txt          # in the repo folder
+python tests/run_all.py                  # or: python run_all.py <app folder>
+```
+
+Expected output:
+
+```
+PASS  test105.py   v1.05 repair tickets ...
+PASS  test106.py   v1.06 search and Salesforce IDs
+PASS  test107.py   v1.07 core ticket updates, Pacific dates
+PASS  test109.py   v1.09 home, favorites, view-as, ...
+All suites passed.
+```
+
+`run_all.py` never touches the folder you give it: it copies the app to a temp folder, builds demo data with `seed_demo.py`, gives each suite a fresh copy of that database, and deletes everything afterwards. Each suite can also be run alone: `python test109.py <app folder> <a copy of demo.db>` (test106 also takes `salesforce_demo_export.txt`).
+
+How the suites work: they import `app.py` with `CCM_DB_PATH` pointing at the test database, create their test accounts through `testkit.py`, and drive the app with Flask's test client. Every POST sends `Origin: http://localhost`, because the app rejects form posts from other sites. Each prints `FAIL <reason>` lines and ends with `FAILS: <n>`.
+
+**Test accounts are random every run (`testkit.py`, Dec 4, 2026).** The checks talk about people by role labels (`sgascoine` = SuperAdmin, `admin`, `sales`, `shipping`, `repair` = Technician, ...), but none of those is a real login. Each run gives every label a new random username (18 letters, numbers and `-_.~`) and one shared random password (24 letters, numbers and symbols), held only in memory and only in the throwaway database the run deletes. `testkit.install()` swaps labels for the random names on the way into the app and back on the way out, so the checks can still say `'sales'`. Nothing in this folder can be used to sign in to the live site.
+
+In a new suite: after `import app as A, auth` add `import testkit as TK` and `TK.install(A, auth)`; use `TK.PASSWORD` as the password, `TK.conn()` instead of `A.conn()`, and call `TK.remap()` after creating the accounts. If a check inserts a username into the database inside other text (a note like `[sales]`), use `TK.USERS['sales']`.
+
+## Browser check
+
+1. Build demo data and add three random accounts to it (a demo copy only, never the live database):
+   ```
+   python seed_demo.py demo.db
+   python tests/testkit.py . demo.db
+   ```
+   `testkit.py` prints four lines (`TEST_SA_USER`, `TEST_SALES_USER`, `TEST_TECH_USER`, `TEST_PASSWORD`) — paste them into this terminal (PowerShell on Windows); they last only until it closes.
+2. In a second terminal: `$env:CCM_DB_PATH='demo.db'` (PowerShell) or `export CCM_DB_PATH=demo.db`, then `python app.py` (serves http://127.0.0.1:5000).
+3. Back in the first terminal: `node screenshots.js http://127.0.0.1:5000 shots` — needs `npm install playwright` and `npx playwright install chromium`.
+4. Look through the screenshots, especially the phone ones, and check both console lines say what's expected. Delete demo.db afterwards.
+
+## When you change the app
+
+- **A test now fails because the behaviour was changed on purpose** (example: v1.09 stopped technicians editing a ticket's serial, so test105's "tech can edit model" check was flipped): update the check and say so in the changelog in `claude/HANDOFF.md`.
+- **New feature:** add a `test1XX.py` for that version (copy the top of `test109.py` for the setup), add it to `SUITES` in `run_all.py`, ship both in the version's zip (`tests/` folder) and save copies to the project.
+- **Demo data changed:** rebuild `demo_inventory.db` with `seed_demo.py` and `walkthrough_inventory.db` with `make_walkthrough.py <app folder> walkthrough_inventory.db`, and deliver them with the update.
