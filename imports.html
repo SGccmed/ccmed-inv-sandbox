@@ -1,67 +1,240 @@
 <style>
-  .im-steps {
-    display: grid;
-    gap: 10px;
-  }
-  .im-step {
-    display: grid;
-    grid-template-columns: 34px minmax(0, 1fr) auto;
-    gap: 12px;
+  /* v1.28: Import data. Levels: ✓ ok (green, goes in as it is), ⚑ ck (yellow, small things to look at),
+     ⚑ pr (red, left out unless fixed): the same colours as Pending and Needs Review in the sidebar. */
+  .lv {
+    display: inline-flex;
     align-items: center;
-    background: #ffffff;
-    border: 1px solid #dfe7ef;
-    border-radius: 12px;
-    padding: 14px 16px;
-  }
-  .im-step.done {
-    background: #f6faf6;
-  }
-  .im-step.waiting {
-    opacity: .6;
-  }
-  .im-num {
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: #e7f0f6;
-    color: #245d86;
-    display: grid;
-    place-items: center;
+    gap: 4px;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 12px;
     font-weight: 700;
+    white-space: nowrap;
   }
-  .im-step.done .im-num {
-    background: #2e7d4f;
-    color: #ffffff;
-  }
-  .im-actions {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .im-actions form {
-    margin: 0;
-  }
-  .im-actions button,
-  .im-actions .btn {
-    margin: 0;
-    padding: 7px 12px;
-  }
+  .lv.ok { background: #e3f4e6; color: #1d6b33; }
+  .lv.ck { background: #f5c451; color: #3a2a00; }
+  .lv.pr { background: #b83a35; color: #ffffff; }
+  .lv.no { background: #eef0f3; color: #56616d; }
   .btn {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     border-radius: 8px;
     padding: 10px 16px;
     background: #245d86;
     color: #ffffff;
     text-decoration: none;
     font-weight: 600;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
   }
   .btn.secondary {
     background: #e7f0f6;
     color: #245d86;
   }
-  .tablewrap {
+  .btn[disabled] {
+    background: #c9d5e0;
+    color: #5d6f80;
+    cursor: not-allowed;
+  }
+  .note {
+    color: #5f7184;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .stepper {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 0 0 16px;
+  }
+  .stepper a {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    background: #ffffff;
+    border: 1px solid #dfe7ef;
+    border-radius: 20px;
+    padding: 5px 11px;
+    font-size: 13px;
+    color: #182b3c;
+    text-decoration: none;
+  }
+  .stepper a.on {
+    background: #245d86;
+    border-color: #245d86;
+    color: #ffffff;
+    font-weight: 700;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .tile {
+    background: #ffffff;
+    border: 1px solid #dfe7ef;
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .tile b {
+    display: block;
+    font-size: 28px;
+  }
+  .tile.ok { border-top: 4px solid #2e8b57; }
+  .tile.ck { border-top: 4px solid #f5c451; }
+  .tile.pr { border-top: 4px solid #b83a35; }
+  .issue {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 9px 0;
+    border-bottom: 1px solid #eef2f6;
+  }
+  .issue:last-child {
+    border-bottom: 0;
+  }
+  .issue select {
+    width: auto;
+    max-width: 260px;
+  }
+  .box {
+    background: #ffffff;
+    border: 1px solid #dfe7ef;
+    border-radius: 12px;
+    margin-bottom: 18px;
+    overflow: hidden;
+  }
+  .box > h2,
+  .box > .boxhead {
+    margin: 0;
+    padding: 14px 18px 10px;
+    font-size: 17px;
+  }
+  .boxhead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .boxhead h2 {
+    margin: 0;
+    font-size: 17px;
+  }
+  .boxbody {
+    padding: 0 18px 14px;
+  }
+  /* A scroll box with no padding around the table, so the header row stays put while the rows scroll under it
+     (v1.27's preview put the scroll on a padded panel and rows showed above the header). */
+  .rowsbox {
+    max-height: 460px;
+    overflow: auto;
+    border-top: 1px solid #dfe7ef;
+  }
+  .xscroll {
     overflow-x: auto;
+    border-top: 1px solid #dfe7ef;
+  }
+  .rowsbox table,
+  .xscroll table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .rowsbox th,
+  .xscroll th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #f7f9fc;
+    box-shadow: inset 0 -1px 0 #dfe7ef;
+  }
+  .maprow td {
+    background: #f2f8fc;
+  }
+  .maprow select {
+    min-width: 130px;
+    width: 100%;
+  }
+  .mono {
+    font-family: ui-monospace, Consolas, monospace;
+  }
+  .warnbox {
+    background: #fff4dc;
+    border: 1px solid #f0d49b;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    color: #4a3200;
+  }
+  .confirm {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin: 0;
+    padding: 12px 18px;
+    background: #f7f9fc;
+    border-top: 1px solid #dfe7ef;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .confirm input {
+    width: 20px;
+    height: 20px;
+  }
+  .navbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 4px 0 20px;
+  }
+  .filters {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .filters a {
+    border: 1px solid #cdd9e4;
+    border-radius: 20px;
+    padding: 5px 11px;
+    font-size: 13px;
+    text-decoration: none;
+    color: #182b3c;
+    background: #ffffff;
+  }
+  .filters a.on {
+    background: #245d86;
+    color: #ffffff;
+    border-color: #245d86;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 2px solid #dfe7ef;
+    border-radius: 12px;
+    padding: 14px 16px;
+    cursor: pointer;
+    font-weight: 400;
+    margin: 0;
+  }
+  .card input {
+    width: auto;
+  }
+  .card.on {
+    border-color: #245d86;
+    background: #f2f8fc;
   }
   .pill {
     display: inline-block;
@@ -75,10 +248,9 @@
   }
   .pill.new { background: #e3f4e8; color: #1f6b3a; }
   .pill.exists { background: #eceff2; color: #4c5a67; }
-  .pill.link { background: #e7f0f6; color: #245d86; }
   .pill.archive { background: #f4eee3; color: #6e5320; }
   .pill.problem { background: #fbe4e4; color: #a23b3b; }
-  .pill.skip { background: #eceff2; color: #6a7783; }
+  .pill.skip { background: #eceff2; color: #56616d; }
   .pill.customer { background: #efe8f7; color: #5b3a8a; }
   .counts {
     display: flex;
@@ -89,309 +261,587 @@
   .counts a {
     text-decoration: none;
   }
-  .colmap {
-    display: grid;
-    grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
-    gap: 8px 16px;
-    align-items: start;
-  }
-  .colmap select {
-    max-width: 360px;
-  }
-  .samples {
-    color: #697b8d;
-    font-size: 12px;
-    margin-top: 3px;
-  }
   .diff {
     color: #6e5320;
     font-size: 12px;
   }
-  .note {
-    color: #697b8d;
-    font-size: 12px;
-  }
-  .cust-choice label {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    font-weight: 400;
-    font-size: 14px;
-    margin: 0 14px 0 0;
-  }
-  .cust-choice input {
-    width: auto;
-  }
-  td select {
-    min-width: 160px;
-  }
-  select {
-    max-width: 100%;
-  }
-  .samples,
-  .note {
-    overflow-wrap: anywhere;
-  }
-  .im-step > div {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  @media (max-width: 700px) {
-    .im-step {
-      grid-template-columns: 30px minmax(0, 1fr);
+  @media (max-width: 800px) {
+    .tiles,
+    .cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .im-actions {
+    .issue {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .issue > :last-child {
       grid-column: 1 / -1;
-      justify-content: flex-start;
-    }
-    .colmap {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .im-step select {
-      max-width: 100%;
     }
   }
 </style>
 
-{% if mode == 'home' %}
+{% macro badge(lv, n='') %}<span class="lv {{ lv }}">{{ '✓' if lv == 'ok' else '⚑' }}{% if n != '' %} {{ n }}{% endif %}</span>{% endmacro %}
+{% macro stepper(bid, plan, summ, here) %}
+  <nav class="stepper" aria-label="Import steps">
+    <a href="/admin/import/{{ bid }}" class="{% if here == 'overview' %}on{% endif %}">Overview</a>
+    {% for s in plan %}
+      {% set d = summ[s.key] %}
+      <a href="{% if s.type == 'customers' %}/admin/import/{{ bid }}/customers{% else %}/admin/import/{{ bid }}/step/{{ s.f.id }}{% endif %}" class="{% if here == s.key %}on{% endif %}" title="{{ s.f.filename ~ ' › ' ~ s.f.sheet if s.f else 'Customer names' }}">
+        {{ s.n }} {{ s.label }}{% if s.f and s.f.sheet not in ('Sheet1', 'Inventory', 'Location') %} · {{ s.f.sheet }}{% endif %}
+        {% if d.pr %}{{ badge('pr', d.pr) }}{% endif %}{% if d.ck or d.no_changes %}{{ badge('ck', d.ck if d.ck else '') }}{% endif %}{% if d.status == 'ok' %}{{ badge('ok') }}{% endif %}
+        {% if s.confirmed %}<span title="Checked">·✔</span>{% endif %}
+      </a>
+    {% endfor %}
+    <a href="/admin/import/{{ bid }}/issues" class="{% if here == 'issues' %}on{% endif %}">All issues</a>
+    <a href="/admin/import/{{ bid }}/review" class="{% if here == 'review' %}on{% endif %}">Review &amp; import</a>
+  </nav>
+{% endmacro %}
+
+{% if mode == 'start' %}
   <h1 style="margin-bottom:4px">Import data</h1>
-  <p class="muted" style="margin:0 0 14px">Bring the old Excel sheets into the app. Upload one sheet or all of them; nothing is saved until
-    you've checked each one and clicked <b>Import</b>. A backup of the data is taken before the first import of each upload.</p>
-  <div class="panel">
-    <form method="post" action="/admin/import" enctype="multipart/form-data">
-      <label>Excel files (.xlsx), up to 20 at a time</label>
-      <input type="file" name="files" accept=".xlsx" multiple required>
-      <button>Upload and check</button>
-    </form>
-    <p class="muted" style="margin:12px 0 0">What happens next: each tab is matched to what it holds (stock, cores on shelves, customer repairs at
-      vendors, our items at vendors, loaners). You confirm its columns, look at the preview of every row, then import.
-      The app wins on re-imports: rows already here are never changed, and differences go to the import log.
-      Open records older than {{ (stale_days / 30)|round|int }} months are archived. Owed cores and returns are not imported yet (v1.28).</p>
-  </div>
-  <div class="panel tablewrap">
-    <h2 style="margin:0 0 8px;font-size:17px">Import log</h2>
-    <table>
-      <tr><th>Upload</th><th>By</th><th>When</th><th>Tabs imported</th><th>Rows saved</th><th></th></tr>
-      {% for x in batches %}
-        <tr>
-          <td><a href="/admin/import/{{ x.id }}"><b>#{{ x.id }}</b></a></td>
-          <td>{{ x.created_by }}</td>
-          <td>{{ x.created_at|daytime }}</td>
-          <td>{{ x.n_done }} of {{ x.n_files }}</td>
-          <td>{{ x.n_saved }}</td>
-          <td><a href="/admin/import/{{ x.id }}/log">Log</a></td>
-        </tr>
-      {% else %}
-        <tr><td colspan="6" class="muted">Nothing imported yet.</td></tr>
-      {% endfor %}
-    </table>
+  <p class="muted" style="margin:0 0 16px">Bring data into the app: import the office's Excel sheets through a guided check, or restore a whole
+    database file. Database restore moved here from Admin Mode in v1.28.</p>
+  <form method="post" action="{{ '/admin/restore' if src == 'db' else '/admin/import' }}" enctype="multipart/form-data" id="startform">
+    <div class="panel">
+      <h2 style="margin:0 0 10px;font-size:17px">1. What are you bringing in?</h2>
+      <div class="cards">
+        <label class="card {% if src != 'db' %}on{% endif %}" data-card="excel">
+          <span><input type="radio" name="source" value="excel" {% if src != 'db' %}checked{% endif %}> <b>Excel sheets (.xlsx)</b></span>
+          <span class="note">The office's spreadsheets: stock, cores, repairs at vendors, loaners. Checked file by file, with a sample of every
+            sheet. Nothing is saved until the last step.</span>
+        </label>
+        {% if can_restore %}
+          <label class="card {% if src == 'db' %}on{% endif %}" data-card="db">
+            <span><input type="radio" name="source" value="db" {% if src == 'db' %}checked{% endif %}> <b>Database file (.db)</b></span>
+            <span class="note">A backup downloaded from this site, or demo_inventory.db / walkthrough_inventory.db. It replaces <b>all</b> current
+              data. User accounts on this site are kept if the file has none.{% if not is_super %}
+              As an Admin, the accounts on this site are always kept: any accounts in the file are ignored (only a SuperAdmin can restore accounts).{% endif %}</span>
+          </label>
+        {% endif %}
+      </div>
+    </div>
+    <div class="panel">
+      <h2 style="margin:0 0 10px;font-size:17px">2. Choose the file<span id="plural">{{ '' if src == 'db' else 's' }}</span></h2>
+      <input type="file" id="pickfile" name="{{ 'file' if src == 'db' else 'files' }}" {% if src != 'db' %}multiple{% endif %}
+        accept="{{ '.db,.sqlite,.sqlite3' if src == 'db' else '.xlsx' }}" required>
+      <p class="note" id="filehint">{% if src == 'db' %}It must be a CC Medical inventory database; it's checked before anything changes.{% else %}One file or all
+        of them at once (up to 20). Each file's purpose is read from its name and columns.{% endif %}</p>
+    </div>
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">3. Safety snapshot</h2>
+      <p class="note" style="margin:0 0 10px">A copy of all current data (accounts left out), taken right before anything changes, so this can be
+        undone by restoring it. A database restore downloads it to your computer; an Excel import keeps it with the upload.</p>
+      <label style="display:flex;gap:10px;align-items:center;font-weight:600;font-size:14px;margin:0">
+        <input type="checkbox" name="safety" value="yes" checked style="width:20px;height:20px" id="safety"> Take a safety snapshot first (recommended)
+      </label>
+      <div id="skipbox" class="msg" style="display:none;margin-top:12px">
+        <b>Skip the safety snapshot?</b> If this goes wrong there is no copy to go back to. That's fine for demo data on the sandbox, never for
+        real data.
+        <div class="inline" style="margin-top:10px">
+          <button type="button" class="secondary" id="skipyes" disabled>Yes, skip it (5)</button>
+          <button type="button" class="secondary" id="skipno">No, keep the snapshot</button>
+        </div>
+      </div>
+      <input type="hidden" name="skip_confirm" value="" id="skipconfirm">
+      <label id="dbconfirm" style="{% if src != 'db' %}display:none;{% endif %}margin-top:12px;font-weight:400;font-size:14px">
+        <input type="checkbox" name="confirm" value="yes" id="confirmbox" {% if src == 'db' %}required{% endif %} style="width:auto"> I understand this replaces all current data
+      </label>
+    </div>
+    <button class="danger" id="restorebtn" style="{% if src != 'db' %}background:#245d86{% endif %}">{{ 'Restore database' if src == 'db' else 'Check the files →' }}</button>
+    <span class="note" id="gonote">{% if src != 'db' %}Nothing is saved until the last step.{% endif %}</span>
+  </form>
+  <script>
+    (function () {
+      var form = document.getElementById('startform'), file = document.getElementById('pickfile'), go = document.getElementById('restorebtn');
+      var safety = document.getElementById('safety'), box = document.getElementById('skipbox'), yes = document.getElementById('skipyes');
+      var no = document.getElementById('skipno'), hidden = document.getElementById('skipconfirm'), timer = null;
+      var dbc = document.getElementById('dbconfirm'), cbox = document.getElementById('confirmbox');
+      function label() {
+        var db = form.action.indexOf('/admin/restore') >= 0;
+        if (hidden.value === 'yes') return db ? 'Restore without a safety snapshot' : 'Check the files (no snapshot) →';
+        return db ? 'Restore database' : 'Check the files →';
+      }
+      function source(s) {
+        var db = s === 'db';
+        form.action = db ? '/admin/restore' : '/admin/import';
+        file.name = db ? 'file' : 'files'; file.multiple = !db; file.accept = db ? '.db,.sqlite,.sqlite3' : '.xlsx'; file.value = '';
+        document.getElementById('plural').textContent = db ? '' : 's';
+        document.getElementById('filehint').textContent = db ? "It must be a CC Medical inventory database; it's checked before anything changes."
+          : "One file or all of them at once (up to 20). Each file's purpose is read from its name and columns.";
+        document.getElementById('gonote').textContent = db ? '' : 'Nothing is saved until the last step.';
+        dbc.style.display = db ? 'flex' : 'none'; cbox.required = db;
+        go.style.background = db ? '#a23b3b' : '#245d86';
+        document.querySelectorAll('[data-card]').forEach(function (c) { c.classList.toggle('on', c.getAttribute('data-card') === s); });
+        if (!go.disabled) go.textContent = label();
+      }
+      form.querySelectorAll('input[name=source]').forEach(function (r) { r.addEventListener('change', function () { source(r.value); }); });
+      function reset() {
+        clearInterval(timer); hidden.value = ''; box.style.display = 'none'; yes.disabled = true; yes.textContent = 'Yes, skip it (5)';
+        go.disabled = false; go.textContent = label();
+      }
+      safety.addEventListener('change', function () {
+        if (safety.checked) { reset(); return; }
+        box.style.display = 'block'; go.disabled = true; go.title = 'Confirm skipping the snapshot first';
+        var left = 5; yes.disabled = true; yes.textContent = 'Yes, skip it (' + left + ')';
+        clearInterval(timer);
+        timer = setInterval(function () {
+          left -= 1;
+          if (left > 0) { yes.textContent = 'Yes, skip it (' + left + ')'; return; }
+          clearInterval(timer); yes.disabled = false; yes.textContent = 'Yes, skip it';
+        }, 1000);
+      });
+      yes.addEventListener('click', function () {
+        hidden.value = 'yes'; box.innerHTML = '<b>No snapshot will be taken.</b> Tick the box above again to take one.';
+        go.disabled = false; go.title = ''; go.textContent = label();
+      });
+      no.addEventListener('click', function () { safety.checked = true; reset(); });
+    })();
+  </script>
+
+  <div class="box" style="margin-top:22px">
+    <h2>Recent imports and restores</h2>
+    <div class="xscroll">
+      <table>
+        <tr><th>What</th><th>By</th><th>When</th><th>Result</th><th>Snapshot</th></tr>
+        {% for x in recent %}
+          {% if x.type == 'excel' %}{% set b = x.b %}
+            <tr>
+              <td><a href="/admin/import/{{ b.id }}"><b>Excel upload #{{ b.id }}</b></a> · {{ b.n_files }} tab{{ 's' if b.n_files != 1 }}</td>
+              <td>{{ b.created_by }}</td>
+              <td>{{ b.created_at|daytime }}</td>
+              <td>{% if b.finished_at %}{{ b.n_saved }} saved, {{ b.n_out }} left out · <a href="/admin/import/{{ b.id }}/log">log</a>{% else %}<span class="lv ck">⚑ Not imported yet</span>{% endif %}</td>
+              <td>{% if b.backup_file %}<a href="/admin/import/{{ b.id }}/backup">Download</a>{% elif b.finished_at %}<span class="note">Skipped</span>{% elif not b.safety %}<span class="note">Will be skipped</span>{% else %}<span class="note">Taken when you import</span>{% endif %}</td>
+            </tr>
+          {% else %}{% set r = x.r %}
+            <tr>
+              <td><b>Database restore</b> · {{ r.filename }}</td>
+              <td>{{ r.by }}</td>
+              <td>{{ r.at|daytime }}</td>
+              <td>{{ r.units }} stock, {{ r.repairs }} repairs, {{ r.cores }} cores</td>
+              <td class="note">{{ 'Downloaded to their computer' if r.safety else 'Skipped' }}</td>
+            </tr>
+          {% endif %}
+        {% else %}
+          <tr><td colspan="5" class="muted">Nothing imported yet.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
   </div>
 
-{% elif mode == 'batch' %}
+{% elif mode == 'overview' %}
   <p class="muted" style="margin:0 0 6px"><a href="/admin/import">← Import data</a></p>
-  <h1 style="margin-bottom:4px">Upload #{{ b.id }}</h1>
-  <p class="muted" style="margin:0 0 14px">Uploaded by {{ b.created_by }} · {{ b.created_at|daytime }}.
-    Work down the steps: each one opens when the ones above it are imported or left out.
-    {% if b.backup_file %}Backup taken before importing: <a href="/admin/import/{{ b.id }}/backup">download it</a> (restore it at
-    <a href="/admin/restore">Restore database</a> to undo this upload).{% endif %}
-    <a href="/admin/import/{{ b.id }}/log">Import log →</a></p>
-  <div class="im-steps">
-    {% for s in items %}
-      <div class="im-step {% if s.done %}done{% elif not s.open %}waiting{% endif %}">
-        <div class="im-num">{% if s.done %}✓{% else %}{{ loop.index }}{% endif %}</div>
-        {% if s.type == 'customers' %}
-          <div>
-            <b>Customers</b>
-            <div class="note">Every customer name in the repair and loaner sheets, once each: new customers, matches, and "Do you mean …?" for close names.</div>
-          </div>
-          <div class="im-actions">
-            {% if s.done %}<a class="btn secondary" href="/admin/import/{{ b.id }}/customers">View</a>
-            {% elif s.open %}<a class="btn" href="/admin/import/{{ b.id }}/customers">Check customers</a>
-            {% else %}<span class="note">Waiting for the steps above</span>{% endif %}
-          </div>
-        {% else %}
-          {% set f = s.f %}
-          <div>
-            <b>{{ f.filename }}</b> · {{ f.sheet }}
-            <div class="note">
-              {% if f.kind in kinds %}{{ kinds[f.kind].label }}: {{ kinds[f.kind].about }}{% else %}Not imported{% if f.note %}: {{ f.note }}{% endif %}{% endif %}
-              {% if f.state == 'imported' %}<br>Imported {{ f.imported_at|daytime }}{% if counts.get(f.id) %} · {{ counts[f.id].saved }} saved of {{ counts[f.id].n }} rows{% endif %}{% endif %}
-            </div>
-            {% if f.state != 'imported' %}
-              <form method="post" action="/admin/import/{{ b.id }}/file/{{ f.id }}/kind" class="inline" style="margin-top:6px">
-                <select name="kind" style="width:auto">
+  <div class="navbar" style="margin:0 0 12px">
+    <div>
+      <h1 style="margin:0 0 4px">Excel upload #{{ b.id }}</h1>
+      <p class="muted" style="margin:0">{{ files|length }} tab{{ 's' if files|length != 1 }} · uploaded by {{ b.created_by }}, {{ b.created_at|daytime }} ·
+        safety snapshot: {% if b.safety %}<b style="color:#1d6b33">on</b>{% else %}<b style="color:#a23b3b">skipped</b>{% endif %}</p>
+    </div>
+    {% if plan %}<a class="btn" href="{{ start_url }}">{{ 'Continue the guided import →' if plan|selectattr('confirmed')|list else 'Start the guided import →' }}</a>{% endif %}
+  </div>
+  {{ stepper(b.id, plan, summ, here) }}
+  <div class="tiles">
+    <div class="tile ok"><span class="muted">Ready to import</span><b>{{ totals.ok }} {{ badge('ok') }}</b><span class="note">Rows that go in as they are</span></div>
+    <div class="tile ck"><span class="muted">Check</span><b>{{ totals.ck }} {{ badge('ck') }}</b><span class="note">Small things: "Do you mean …?", missing cost, old records</span></div>
+    <div class="tile pr"><span class="muted">Problems</span><b>{{ totals.pr }} {{ badge('pr') }}</b><span class="note">Left out unless they're fixed</span></div>
+    <div class="tile ck"><span class="muted">Tabs with no changes</span><b>{{ totals.no_changes }} {{ badge('ck') }}</b><span class="note">Everything already in the app. Right file?</span></div>
+  </div>
+  <div class="box">
+    <div class="boxhead"><h2>Issues to look at <span class="muted" style="font-weight:400">· {{ n_issues }}</span></h2>{% if n_issues %}<a class="btn secondary" href="/admin/import/{{ b.id }}/issues">Open all issues →</a>{% endif %}</div>
+    <div class="boxbody">
+      {% for x in issues %}
+        <div class="issue">{{ badge(x.level) }}<div><b>{{ x.step.label }}, row {{ x.row.n }}:</b> {{ x.row.what }}</div><span class="note">{{ (x.row.msgs + x.row.diffs)|join('; ') }}</span></div>
+      {% endfor %}
+      {% for gr in custs %}
+        <div class="issue">{{ badge('ck') }}<div><b>Customers:</b> "{{ gr.name }}"</div><span class="note">{% if gr.kind == 'flag' %}Only a number: created with a check note{% else %}Do you mean {{ gr.suggest.name }} ({{ gr.suggest.client_code }})?{% endif %}</span></div>
+      {% endfor %}
+      {% if not n_issues %}<p class="note">Nothing to look at: every row is ready.</p>{% endif %}
+    </div>
+  </div>
+  <div class="box">
+    <h2>Files and tabs</h2>
+    <p class="note" style="margin:0;padding:0 18px 10px">What each tab was recognised as. Change it if it's wrong, or leave a tab out. The guided import goes through
+      them in the step order shown.</p>
+    <div class="xscroll">
+      <table>
+        <tr><th>Step</th><th>File › tab</th><th>Recognised as</th><th>Rows</th><th>Ready</th><th>Check</th><th>Problems</th><th>Status</th></tr>
+        {% for f in files %}
+          {% set s = step_of.get(f.id) %}
+          {% set d = summ[s.key] if s else none %}
+          <tr>
+            <td>{{ s.n if s else '—' }}</td>
+            <td><b>{{ f.filename }}</b> › {{ f.sheet }}{% if not s and f.note %}<div class="note">{{ f.note }}</div>{% endif %}</td>
+            <td>
+              <form method="post" action="/admin/import/{{ b.id }}/file/{{ f.id }}/kind" class="inline">
+                <select name="kind" style="width:auto" aria-label="What {{ f.sheet }} holds">
                   {% for k, label in kind_choices %}<option value="{{ k }}" {% if k == f.kind %}selected{% endif %}>{{ label }}</option>{% endfor %}
                 </select>
                 <button class="secondary">Change</button>
               </form>
-            {% endif %}
-          </div>
-          <div class="im-actions">
-            {% if f.state == 'imported' %}
-              <a class="btn secondary" href="/admin/import/{{ b.id }}/log?file={{ f.id }}">Results</a>
-            {% elif f.state == 'skipped' %}
-              <span class="note">Left out</span>
-            {% elif s.open %}
-              <a class="btn secondary" href="/admin/import/{{ b.id }}/file/{{ f.id }}/columns">Columns</a>
-              <a class="btn" href="/admin/import/{{ b.id }}/file/{{ f.id }}/preview">Preview</a>
-              <form method="post" action="/admin/import/{{ b.id }}/file/{{ f.id }}/skip"><button class="secondary">Leave out</button></form>
-            {% else %}
-              <a class="btn secondary" href="/admin/import/{{ b.id }}/file/{{ f.id }}/columns">Columns</a>
-              <span class="note">Waiting for the steps above</span>
-            {% endif %}
-          </div>
-        {% endif %}
-      </div>
-    {% endfor %}
-  </div>
-
-{% elif mode == 'columns' %}
-  <p class="muted" style="margin:0 0 6px"><a href="/admin/import/{{ b.id }}">← Upload #{{ b.id }}</a></p>
-  <h1 style="margin-bottom:4px">Columns: {{ f.filename }} · {{ f.sheet }}</h1>
-  <p class="muted" style="margin:0 0 14px">{{ kind.label }}, {{ rows_n }} rows. Check which sheet column fills each field (a few values from the
-    sheet are shown under it). Your choices are remembered for the next {{ kind.label|lower }} sheet.</p>
-  <form method="post">
-    {% if fields %}
-      <div class="panel">
-        <h2 style="margin:0 0 10px;font-size:17px">Fields</h2>
-        <div class="colmap">
-          {% for key, label, req, aliases in fields %}
-            <div><b>{{ label }}</b>{% if req %} <span class="note">(needed)</span>{% endif %}</div>
-            <div>
-              <select name="col_{{ key }}">
-                <option value="">— not in this sheet —</option>
-                {% for s in samples %}<option value="{{ s.i }}" {% if mapping.fields.get(key) == s.i %}selected{% endif %}>{{ s.name }} ({{ s.filled }} filled)</option>{% endfor %}
-              </select>
-              {% set col = mapping.fields.get(key) %}
-              {% if col is not none and col < samples|length %}<div class="samples">e.g. {{ samples[col].samples|join(' · ') or 'empty' }}</div>{% endif %}
-            </div>
-          {% endfor %}
-        </div>
-      </div>
-    {% endif %}
-    {% if values %}
-      <div class="panel tablewrap">
-        <h2 style="margin:0 0 6px;font-size:17px">Location values</h2>
-        <p class="muted" style="margin:0 0 10px">What each value in the location column means. Sold and Pending set the status; Loan and Rental set On loan /
-          Rental. "Keep as typed" brings the value in as it is, and the item goes to Needs Review until someone moves it to a listed location.</p>
-        <table>
-          <tr><th>On the sheet</th><th>Rows</th><th>Becomes</th></tr>
-          {% for raw, count, target in values %}
-            <tr><td>{{ raw or '(blank)' }}</td><td>{{ count }}</td>
-              <td><select name="val_{{ loop.index0 }}">{% for t in value_targets %}<option {% if t == target %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></td></tr>
-          {% endfor %}
-        </table>
-      </div>
-    {% endif %}
-    {% if shelves %}
-      <div class="panel tablewrap">
-        <h2 style="margin:0 0 6px;font-size:17px">Shelves</h2>
-        <p class="muted" style="margin:0 0 10px">Each column of this sheet is a shelf. Pick the location for each (leave blank to skip that column).</p>
-        <table>
-          <tr><th>Column</th><th>Cores</th><th>Location</th></tr>
-          {% for i, name, target, count in shelves %}
-            <tr><td>{{ name }}</td><td>{{ count }}</td>
-              <td><select name="shelf_{{ i }}"><option value="">— skip —</option>{% for t in locations %}<option {% if t == target %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></td></tr>
-          {% endfor %}
-        </table>
-        <label>Bring in at most this many cores (the rest can come in later)</label>
-        <input name="limit" value="{{ options.get('limit', 50) }}" inputmode="numeric" style="max-width:120px">
-      </div>
-    {% endif %}
-    {% if f.kind in ('stock_us', 'stock_other') %}
-      <div class="panel">
-        <label style="display:flex;gap:8px;align-items:center;font-weight:400;font-size:14px;margin:0">
-          <input type="checkbox" name="add_products" value="1" {% if options.get('add_products') %}checked{% endif %}>
-          Add models that aren't in the Product Database to it ({{ 'Patient monitoring / Other' if f.kind == 'stock_other' else 'Ultrasound probes' }}, marked Pending Review)
-        </label>
-        <p class="muted" style="margin:6px 0 0">Left unticked, items with an unknown model are listed under Needs Review until the product is added.</p>
-      </div>
-    {% endif %}
-    <button>Save and preview</button>
-  </form>
-
-{% elif mode == 'preview' %}
-  <p class="muted" style="margin:0 0 6px"><a href="/admin/import/{{ b.id }}">← Upload #{{ b.id }}</a></p>
-  <h1 style="margin-bottom:4px">Preview: {{ f.filename }} · {{ f.sheet }}</h1>
-  <p class="muted" style="margin:0 0 6px">{{ kind.label }}. Nothing has been saved yet. <a href="/admin/import/{{ b.id }}/file/{{ f.id }}/columns">Change the columns</a></p>
-  <div class="counts">
-    <a href="?"><span class="pill">All {{ total }}</span></a>
-    {% for a, label in [('new', 'New'), ('archive', 'Archive'), ('link', 'Link'), ('exists', 'Already here'), ('problem', 'Problem'), ('skip', 'Skip')] %}
-      {% if counts.get(a) %}<a href="?show={{ a }}"><span class="pill {{ a }}">{{ label }} {{ counts[a] }}</span></a>{% endif %}
-    {% endfor %}
-  </div>
-  <p class="muted" style="margin:0 0 12px">New and Archive rows are added (Archive = closed or archived because it's old); Link adds the details to a
-    record that's already here; Already here is left as the app has it (differences are logged); Problem and Skip rows are left out.</p>
-  {% if can_run %}
-    <form method="post" action="/admin/import/{{ b.id }}/file/{{ f.id }}/apply" style="margin-bottom:14px">
-      <button>Import {{ counts.get('new', 0) + counts.get('archive', 0) + counts.get('link', 0) }} rows</button>
-      <span class="muted">{% if not b.backup_file %}A backup of the current data is taken first.{% endif %}</span>
-    </form>
-  {% else %}
-    <div class="msg">Finish the steps above this one first (<a href="/admin/import/{{ b.id }}">Upload #{{ b.id }}</a>).</div>
-  {% endif %}
-  <div class="panel tablewrap">
-    <table>
-      <tr><th>Row</th><th>Result</th><th>What</th><th>Notes</th></tr>
-      {% for r in rows %}
-        <tr>
-          <td>{{ r.n }}</td>
-          <td><span class="pill {{ r.action }}">{{ {'new': 'New', 'archive': 'Archive', 'link': 'Link', 'exists': 'Already here', 'problem': 'Problem', 'skip': 'Skip'}[r.action] }}</span></td>
-          <td>{{ r.what }}{% if r.rec and r.rec.url %} · <a href="{{ r.rec.url }}">{{ r.rec.label }}</a>{% endif %}</td>
-          <td>
-            {% for m in r.msgs %}<div class="note">{{ m }}</div>{% endfor %}
-            {% for d in r.diffs %}<div class="diff">Differs: {{ d }}</div>{% endfor %}
-          </td>
-        </tr>
-      {% else %}
-        <tr><td colspan="4" class="muted">No rows.</td></tr>
-      {% endfor %}
-    </table>
-    {% if hidden %}<p class="muted">… and {{ hidden }} more rows.</p>{% endif %}
-  </div>
-
-{% elif mode == 'customers' %}
-  <p class="muted" style="margin:0 0 6px"><a href="/admin/import/{{ b.id }}">← Upload #{{ b.id }}</a></p>
-  <h1 style="margin-bottom:4px">Customers</h1>
-  <p class="muted" style="margin:0 0 14px">Every customer name in this upload, once. The same name written differently (capitals, spaces,
-    punctuation) is one customer. For a close name, answer "Do you mean …?": Yes uses that customer, No creates a new one. Yes is ticked only for near-identical
-    spellings (typos); check the rest.
-    A name that's only a number is created and flagged so someone can check who it is.</p>
-  <form method="post">
-    <div class="panel tablewrap">
-      <table>
-        <tr><th>On the sheets</th><th>Rows</th><th>Becomes</th></tr>
-        {% for gr in groups %}
-          <tr>
-            <td><b>{{ gr.name }}</b></td>
-            <td>{{ gr.count }}</td>
-            <td class="cust-choice">
-              {% if gr.kind == 'match' %}
-                <span class="pill link">Matches {{ gr.client.client_code }} · {{ gr.client.name }}</span>
-                <input type="hidden" name="pick_{{ gr.key }}" value="link:{{ gr.client.id }}">
-              {% elif gr.kind == 'similar' %}
-                <div>Do you mean <b>{{ gr.suggest.name }}</b> <span class="note">({{ gr.suggest.client_code }})</span>?</div>
-                <label><input type="radio" name="pick_{{ gr.key }}" value="{% if gr.suggest_key %}merge:{{ gr.suggest_key }}{% else %}link:{{ gr.suggest.id }}{% endif %}" {% if gr.sure %}checked{% endif %} {% if done %}disabled{% endif %}> Yes</label>
-                <label><input type="radio" name="pick_{{ gr.key }}" value="new" {% if not gr.sure %}checked{% endif %} {% if done %}disabled{% endif %}> No, a new customer</label>
-              {% elif gr.kind == 'flag' %}
-                <span class="pill problem">New customer, flagged to check</span>
-                <input type="hidden" name="pick_{{ gr.key }}" value="new">
-              {% else %}
-                <span class="pill new">New customer</span>
-                <input type="hidden" name="pick_{{ gr.key }}" value="new">
-              {% endif %}
             </td>
+            {% if d %}
+              <td>{{ d.n }}</td><td>{{ d.ok }}</td><td>{{ d.ck }}</td><td>{{ d.pr }}</td>
+              <td>{% if d.no_changes %}{{ badge('ck') }} No changes{% elif d.status == 'pr' %}{{ badge('pr') }} Problem{% elif d.status == 'ck' %}{{ badge('ck') }} Check{% else %}{{ badge('ok') }} Ready{% endif %}</td>
+            {% else %}
+              <td colspan="4" class="note">Not imported</td><td><span class="lv no">Left out</span></td>
+            {% endif %}
           </tr>
-        {% else %}
-          <tr><td colspan="3" class="muted">No customer names in this upload.</td></tr>
         {% endfor %}
       </table>
     </div>
-    {% if done %}
-      <p class="muted">These were saved for this upload.</p>
-    {% else %}
-      <button>Save customers</button>
-    {% endif %}
+  </div>
+  <p class="muted">Nothing is saved while you go through the steps. Review &amp; import shows everything that will change, then imports it all at
+    once{% if b.safety %}, right after the safety snapshot{% endif %}.</p>
+
+{% elif mode == 'done' %}
+  <p class="muted" style="margin:0 0 6px"><a href="/admin/import">← Import data</a></p>
+  <h1 style="margin-bottom:4px">Excel upload #{{ b.id }}: imported</h1>
+  <p class="muted" style="margin:0 0 14px">Imported {{ b.finished_at|daytime }} · uploaded by {{ b.created_by }}.
+    {% if b.backup_file %}Safety snapshot from just before: <a href="/admin/import/{{ b.id }}/backup">download it</a>. To undo this import, restore it under
+    <a href="/admin/import?source=db">Import data → Database file</a>.{% else %}No safety snapshot was taken.{% endif %}</p>
+  <div class="box">
+    <div class="boxhead"><h2>What was imported</h2><a class="btn secondary" href="/admin/import/{{ b.id }}/log">Import log →</a></div>
+    <div class="xscroll">
+      <table>
+        <tr><th>File › tab</th><th>Rows</th><th>Saved</th><th>Left out</th><th></th></tr>
+        {% for f in files %}
+          <tr>
+            <td><b>{{ f.filename }}</b> › {{ f.sheet }}</td>
+            {% if counts.get(f.id) %}
+              <td>{{ counts[f.id].n }}</td><td>{{ counts[f.id].saved }}</td><td>{{ counts[f.id].out }}</td>
+              <td><a href="/admin/import/{{ b.id }}/log?file={{ f.id }}">Rows</a></td>
+            {% else %}
+              <td colspan="4" class="note">Not imported{% if f.note %}: {{ f.note }}{% endif %}</td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+
+{% elif mode == 'step' %}
+  {{ stepper(b.id, plan, summ, here) }}
+  <div class="navbar" style="margin:0 0 12px">
+    <div>
+      <div class="muted">Step {{ step_n }} of {{ plan|length }} · {{ f.filename }} › {{ f.sheet }}</div>
+      <h1 style="margin:2px 0 0">{{ kind.label }}</h1>
+    </div>
+    <div>{{ badge('ok', d.ok ~ ' ready') }} {{ badge('ck', d.ck ~ ' check') }} {{ badge('pr', d.pr ~ ' problem' ~ ('s' if d.pr != 1 else '')) }}</div>
+  </div>
+  {% if d.no_changes %}
+    <div class="warnbox" role="status">{{ badge('ck') }} <b>No changes in this tab.</b> All {{ d.exists }} rows are already in the app, so importing it changes
+      nothing. That's normal when the same sheets are imported again; just make sure this is the latest copy of the file.</div>
+  {% endif %}
+  <form method="post" id="stepform">
+    <div class="box" style="{% if d.pr %}border-top:4px solid #b83a35{% elif d.ck %}border-top:4px solid #f5c451{% endif %}">
+      <div class="boxhead"><h2>Issues in this tab <span class="muted" style="font-weight:400">· {{ issues|length }}{% if issues|length == 300 %}+{% endif %}</span></h2>
+        <a href="/admin/import/{{ b.id }}/issues?tab=f{{ f.id }}" class="note">See them in All issues</a></div>
+      <div class="boxbody">
+        {% for r in issues %}
+          <div class="issue">
+            {{ badge(r.level) }}
+            <div><b>Row {{ r.n }}:</b> {{ r.what }}<div class="note">{{ (r.msgs + r.diffs)|join('; ') }}</div></div>
+            {% if r.action in ('new', 'archive', 'link') or r.chosen_out %}
+              <span>
+                <input type="hidden" name="row|{{ r.id }}" value="1">
+                <select name="out|{{ r.id }}" aria-label="Row {{ r.n }}">
+                  <option value="in">Import it</option>
+                  <option value="out" {% if r.chosen_out %}selected{% endif %}>Leave this row out</option>
+                </select>
+              </span>
+            {% elif r.action == 'problem' %}
+              <span class="note">Left out. Fix it in the sheet and upload again, or add it by hand later.</span>
+            {% else %}
+              <span class="note">Left out</span>
+            {% endif %}
+          </div>
+        {% else %}
+          <p class="note">Nothing to look at in this tab.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="box">
+      <h2>Fields and a sample of the data</h2>
+      <p class="note" style="margin:0;padding:0 18px 10px">{% if f.kind == 'cores_shelf' %}Each column is a shelf: pick its location (blank = leave that column
+        out). Each cell is one core.{% else %}Each sheet column and the app field it goes into, with the first rows of the sheet underneath. Change a field
+        if the sample looks wrong under it.{% endif %}</p>
+      <div class="xscroll">
+        <table>
+          <tr><th style="width:38px"></th><th style="width:46px">Row</th>{% for i in cols %}<th>{{ headers[i] or 'Column ' ~ (i + 1) }}</th>{% endfor %}</tr>
+          <tr class="maprow">
+            <td>→</td><td></td>
+            {% for i in cols %}
+              <td>
+                {% if f.kind == 'cores_shelf' %}
+                  <select name="shelf_{{ i }}" aria-label="Shelf for column {{ i + 1 }}">
+                    <option value="">Leave out</option>
+                    {% for loc in locations %}<option {% if shelves[i] == loc %}selected{% endif %}>{{ loc }}</option>{% endfor %}
+                  </select>
+                {% else %}
+                  <select name="map_{{ i }}" aria-label="Field for {{ headers[i] or 'column ' ~ (i + 1) }}">
+                    <option value="">Don't import</option>
+                    {% for key, label, req, aliases in fields %}<option value="{{ key }}" {% if field_of.get(i) == key %}selected{% endif %}>{{ label }}{{ ' *' if req }}</option>{% endfor %}
+                  </select>
+                {% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+          {% for s in sample %}
+            <tr>
+              <td>{% if s.level %}{{ badge(s.level) }}{% endif %}</td>
+              <td class="note">{{ s.n }}</td>
+              {% for i in cols %}<td>{{ s.cells[i] if i < s.cells|length else '' }}</td>{% endfor %}
+            </tr>
+          {% endfor %}
+        </table>
+      </div>
+      <div class="boxbody" style="padding-top:10px">
+        {% if empty_cols %}<p class="note" style="margin:0 0 6px">Not imported (empty): {{ empty_cols|join(', ') }}</p>{% endif %}
+        {% if f.kind == 'stock_us' %}<p class="note" style="margin:0 0 6px">This sheet has no manufacturer column: it's worked out from the model (shown in each row's notes).</p>{% endif %}
+        {% if f.kind == 'cores_shelf' %}
+          <label style="font-weight:400;font-size:14px">Import at most <input name="limit" type="number" min="0" max="5000" value="{{ options.get('limit', 50) }}" style="width:90px"> cores from this list this time</label>
+        {% endif %}
+        {% if values %}
+          <h3 style="margin:12px 0 4px;font-size:14px">Location values</h3>
+          <p class="note" style="margin:0 0 8px">What each value in the location column means. Sold and Pending set the status; Loan and Rental set On loan / Rental.
+            "Keep as typed" brings the value in as it is, and the item goes to Needs Review until it's moved to a listed location.</p>
+          <div class="xscroll" style="border:1px solid #dfe7ef;border-radius:8px">
+            <table>
+              <tr><th>On the sheet</th><th>Rows</th><th>Becomes</th></tr>
+              {% for raw, count, target in values %}
+                <tr>
+                  <td>{{ raw or '(blank)' }}</td><td>{{ count }}</td>
+                  <td><select name="val_{{ loop.index0 }}" style="width:auto" aria-label="{{ raw or 'blank' }} becomes">{% for t in value_targets %}<option {% if t == target %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+                    {% if target == 'Keep as typed' %}{{ badge('ck') }}{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </table>
+          </div>
+        {% endif %}
+        {% if f.kind in ('stock_us', 'stock_other') %}
+          <label style="font-weight:400;font-size:14px;margin-top:10px;display:flex;gap:8px;align-items:center">
+            <input type="checkbox" name="add_products" value="1" {% if options.get('add_products') %}checked{% endif %} style="width:auto">
+            Add models that aren't in the Product Database (as Pending Review)
+          </label>
+        {% endif %}
+      </div>
+      <label class="confirm"><input type="checkbox" name="confirmed" value="yes" id="confirmed" {% if options.get('confirmed') %}checked{% endif %}> The fields and samples look right</label>
+    </div>
+    <div class="navbar">
+      <a class="btn secondary" href="{{ prev }}">← Back</a>
+      <span class="note">Nothing has been saved. Your choices are kept until Review &amp; import.</span>
+      <span>
+        <button class="btn secondary" name="go" value="save">Save and check again</button>
+        <button class="btn" name="go" value="next" id="nextbtn">Next →</button>
+      </span>
+    </div>
+  </form>
+  <script>
+    (function () {
+      var box = document.getElementById('confirmed'), next = document.getElementById('nextbtn');
+      function sync() { next.disabled = !box.checked; next.title = box.checked ? '' : 'Tick "The fields and samples look right" first'; }
+      box.addEventListener('change', sync); sync();
+    })();
+  </script>
+
+  <div class="box">
+    <div class="boxhead">
+      <h2>Every row <span class="muted" style="font-weight:400">· what will happen to each</span></h2>
+      <div class="filters" role="group" aria-label="Show">
+        <a href="?" class="{% if not show %}on{% endif %}">All {{ d.n }}</a>
+        <a href="?show=ok" class="{% if show == 'ok' %}on{% endif %}">✓ Ready {{ d.ok }}</a>
+        <a href="?show=ck" class="{% if show == 'ck' %}on{% endif %}">⚑ Check {{ d.ck }}</a>
+        <a href="?show=pr" class="{% if show == 'pr' %}on{% endif %}">⚑ Problem {{ d.pr }}</a>
+      </div>
+    </div>
+    <div class="rowsbox">
+      <table>
+        <tr><th>Row</th><th></th><th>Result</th><th>Becomes</th><th>Notes</th></tr>
+        {% for r in rows %}
+          <tr>
+            <td>{{ r.n }}</td>
+            <td>{{ badge(r.level) }}</td>
+            <td><span class="pill {{ r.action }}">{{ {'new': 'New', 'archive': 'Archive', 'link': 'Link', 'exists': 'Already here', 'problem': 'Problem', 'skip': 'Left out'}[r.action] }}</span></td>
+            <td>{{ r.what }}{% if r.rec and r.rec.url %} · <a href="{{ r.rec.url }}">{{ r.rec.label }}</a>{% endif %}</td>
+            <td>{% for m in r.msgs %}<div class="note">{{ m }}</div>{% endfor %}{% for x in r.diffs %}<div class="diff">Differs: {{ x }}</div>{% endfor %}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="muted">No rows.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+
+{% elif mode == 'customers' %}
+  {{ stepper(b.id, plan, summ, here) }}
+  <div class="navbar" style="margin:0 0 12px">
+    <div>
+      <div class="muted">Step {{ step_n }} of {{ plan|length }} · customer names from the repair and loaner sheets</div>
+      <h1 style="margin:2px 0 0">Customers</h1>
+    </div>
+    <div>{{ badge('ok', d.ok ~ ' ready') }} {{ badge('ck', d.ck ~ ' check') }}</div>
+  </div>
+  <p class="muted" style="margin:0 0 14px">Every customer name in this upload, once. The same name written differently (capitals, spaces, punctuation) is one
+    customer. For a close name, answer "Do you mean …?": Yes uses that customer, No creates a new one. Yes is ticked only for near-identical spellings
+    (typos); check the rest. A name that's only a number is created with a note so someone can check who it is. Nothing is created until Review &amp; import.</p>
+  <form method="post">
+    <div class="box">
+      <div class="rowsbox" style="border-top:0">
+        <table>
+          <tr><th></th><th>On the sheets</th><th>Rows</th><th>Becomes</th></tr>
+          {% for gr in groups %}
+            {% set pick = picks.get(gr.key, 'new') %}
+            <tr>
+              <td>{{ badge('ck' if gr.kind in ('similar', 'flag') else 'ok') }}</td>
+              <td><b>{{ gr.name }}</b></td>
+              <td>{{ gr.count }}</td>
+              <td>
+                {% if gr.kind == 'match' %}
+                  Matches {{ gr.client.client_code }} · {{ gr.client.name }}
+                {% elif gr.kind == 'similar' %}
+                  {% set yes = 'merge:' ~ gr.suggest_key if gr.suggest_key else 'link:' ~ gr.suggest.id %}
+                  <div>Do you mean <b>{{ gr.suggest.name }}</b> <span class="note">({{ gr.suggest.client_code }})</span>?</div>
+                  <label style="display:inline-flex;gap:6px;font-weight:400;font-size:14px;margin:0 14px 0 0"><input type="radio" style="width:auto" name="pick_{{ gr.key }}" value="{{ yes }}" {% if pick == yes %}checked{% endif %}> Yes</label>
+                  <label style="display:inline-flex;gap:6px;font-weight:400;font-size:14px;margin:0"><input type="radio" style="width:auto" name="pick_{{ gr.key }}" value="new" {% if pick == 'new' %}checked{% endif %}> No, a new customer</label>
+                {% elif gr.kind == 'flag' %}
+                  New customer, with a note to check who it is
+                {% else %}
+                  New customer
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="4" class="muted">No customer names in this upload.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+    <div class="navbar">
+      <a class="btn secondary" href="{{ prev }}">← Back</a>
+      <span class="note">Saving records your answers; nothing is created yet.</span>
+      <span>
+        <button class="btn secondary" name="go" value="save">Save</button>
+        <button class="btn" name="go" value="next">Save and next →</button>
+      </span>
+    </div>
+  </form>
+
+{% elif mode == 'issues' %}
+  {{ stepper(b.id, plan, summ, here) }}
+  <h1 style="margin:0 0 4px">All issues</h1>
+  <p class="muted" style="margin:0 0 12px">Every row that needs a look, across all tabs. Red problems are left out; yellow ones import unless you leave them out.
+    These are the same choices as in the steps.</p>
+  <div class="filters" style="margin-bottom:12px">
+    <a href="?tab={{ tab }}" class="{% if not sev %}on{% endif %}">All {{ n_all }}</a>
+    <a href="?sev=pr&tab={{ tab }}" class="{% if sev == 'pr' %}on{% endif %}">⚑ Problems {{ n_pr }}</a>
+    <a href="?sev=ck&tab={{ tab }}" class="{% if sev == 'ck' %}on{% endif %}">⚑ Check {{ n_ck }}</a>
+    <span class="note" style="align-self:center;margin-left:8px">Tab:</span>
+    <a href="?sev={{ sev }}" class="{% if not tab %}on{% endif %}">All tabs</a>
+    {% for s in plan %}<a href="?sev={{ sev }}&tab={{ s.key }}" class="{% if tab == s.key %}on{% endif %}">{{ s.n }} {{ s.label }}</a>{% endfor %}
+  </div>
+  <form method="post" action="?sev={{ sev }}&tab={{ tab }}">
+    <div class="box">
+      <div class="rowsbox" style="border-top:0;max-height:640px;padding:0 18px">
+        {% for x in items %}{% set r = x.row %}
+          <div class="issue">
+            {{ badge(x.level) }}
+            <div><b>{{ x.step.label }}{% if x.f.sheet not in ('Sheet1', 'Inventory', 'Location') %} · {{ x.f.sheet }}{% endif %}, row {{ r.n }}:</b> {{ r.what }}<div class="note">{{ (r.msgs + r.diffs)|join('; ') }}</div></div>
+            {% if r.action in ('new', 'archive', 'link') or r.chosen_out %}
+              <span>
+                <input type="hidden" name="row|{{ x.f.id }}|{{ r.id }}" value="1">
+                <select name="out|{{ x.f.id }}|{{ r.id }}" aria-label="Row {{ r.n }}">
+                  <option value="in">Import it</option>
+                  <option value="out" {% if r.chosen_out %}selected{% endif %}>Leave this row out</option>
+                </select>
+              </span>
+            {% elif r.action == 'problem' %}
+              <span class="note">Left out (fix it in the sheet, or add it by hand later)</span>
+            {% else %}
+              <span class="note">Left out</span>
+            {% endif %}
+          </div>
+        {% endfor %}
+        {% for gr in custs %}
+          {% set pick = picks.get(gr.key, 'new') %}
+          <div class="issue">
+            {{ badge('ck') }}
+            <div><b>Customers:</b> "{{ gr.name }}" <span class="note">· {{ gr.count }} row{{ 's' if gr.count != 1 }}</span>
+              <div class="note">{% if gr.kind == 'flag' %}The name is only a number: it's created with a note to check who it is.{% else %}Do you mean {{ gr.suggest.name }} ({{ gr.suggest.client_code }})?{% endif %}</div></div>
+            {% if gr.kind == 'similar' %}
+              {% set yes = 'merge:' ~ gr.suggest_key if gr.suggest_key else 'link:' ~ gr.suggest.id %}
+              <select name="pick_{{ gr.key }}" aria-label="{{ gr.name }}">
+                <option value="{{ yes }}" {% if pick == yes %}selected{% endif %}>Yes, same customer</option>
+                <option value="new" {% if pick == 'new' %}selected{% endif %}>No, a new customer</option>
+              </select>
+            {% else %}
+              <span class="note">Created with a check note</span>
+            {% endif %}
+          </div>
+        {% endfor %}
+        {% if not items and not custs %}<p class="note">Nothing here with these filters.</p>{% endif %}
+        {% if hidden %}<p class="note">… and {{ hidden }} more. Filter by tab to see them.</p>{% endif %}
+      </div>
+    </div>
+    <div class="navbar">
+      <a class="btn secondary" href="/admin/import/{{ b.id }}">← Overview</a>
+      <span>
+        <button class="btn secondary">Save choices</button>
+        <a class="btn" href="/admin/import/{{ b.id }}/review">Review &amp; import →</a>
+      </span>
+    </div>
+  </form>
+
+{% elif mode == 'review' %}
+  {{ stepper(b.id, plan, summ, here) }}
+  <h1 style="margin:0 0 4px">Review and import</h1>
+  <p class="muted" style="margin:0 0 14px">Everything below happens together when you press the button. Until then, nothing in the app has changed.</p>
+  <div class="box">
+    <h2>What will change</h2>
+    <div class="xscroll">
+      <table>
+        <tr><th>Step</th><th>Tab</th><th>Added</th><th>Linked</th><th>Closed / archived</th><th>Already here</th><th>Left out</th><th></th></tr>
+        {% for s in plan %}
+          {% set d = summ[s.key] %}
+          <tr>
+            <td>{{ s.n }}</td>
+            <td><a href="{{ step_url(s) }}">{{ s.label }}</a>{% if s.f %} <span class="note">· {{ s.f.filename }} › {{ s.f.sheet }}</span>{% endif %}</td>
+            {% if s.f %}
+              {% set a = res.counts.get(s.f.id, {}) %}
+              <td>{{ a.get('new', 0) }}</td><td>{{ a.get('link', 0) }}</td><td>{{ a.get('archive', 0) }}</td><td>{{ a.get('exists', 0) }}</td><td>{{ a.get('problem', 0) + a.get('skip', 0) }}</td>
+            {% else %}
+              <td>{{ res.made.get('created', 0) }}</td><td>{{ res.made.get('linked', 0) + res.made.get('merged', 0) }}</td><td>—</td><td>—</td><td>—</td>
+            {% endif %}
+            <td>{% if not s.confirmed %}<span class="lv no">Not checked yet</span>{% elif d.no_changes %}{{ badge('ck') }} No changes{% elif d.pr %}{{ badge('pr', d.pr) }}{% elif d.ck %}{{ badge('ck', d.ck) }}{% else %}{{ badge('ok') }}{% endif %}</td>
+          </tr>
+        {% endfor %}
+        <tr style="font-weight:700"><td></td><td>Total rows</td><td>{{ totals.get('new', 0) }}</td><td>{{ totals.get('link', 0) }}</td><td>{{ totals.get('archive', 0) }}</td><td>{{ totals.get('exists', 0) }}</td><td>{{ totals.get('problem', 0) + totals.get('skip', 0) }}</td><td></td></tr>
+      </table>
+    </div>
+  </div>
+  {% if unconfirmed %}
+    <div class="warnbox">{{ badge('ck') }} <b>Not every step is checked yet.</b> Open each one and tick "The fields and samples look right" (Customers:
+      save the answers):
+      {% for s in unconfirmed %}<a href="{{ step_url(s) }}">{{ s.n }} {{ s.label }}</a>{{ ', ' if not loop.last }}{% endfor %}.</div>
+  {% endif %}
+  <div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    <div class="tile pr">
+      <b style="font-size:17px">{{ n_problems }} problem{{ 's' if n_problems != 1 }} will be left out</b>
+      {% for x in problems %}<div class="note">{{ x.step.label }}, row {{ x.row.n }}: {{ x.row.msgs|join('; ') }}</div>{% endfor %}
+      {% if n_problems > problems|length %}<div class="note">… and {{ n_problems - problems|length }} more in <a href="/admin/import/{{ b.id }}/issues?sev=pr">All issues</a>.</div>{% endif %}
+      <div class="note" style="margin-top:6px">Left-out rows are listed in the import log afterwards, so they can be typed in by hand.</div>
+    </div>
+    <div class="tile {{ 'ok' if b.safety else 'pr' }}">
+      <b style="font-size:17px">Safety snapshot: {{ 'on' if b.safety else 'skipped' }}</b>
+      <div class="note">{% if b.safety %}A copy of all current data is taken right before importing. If anything looks wrong afterwards, restore it under
+        Import data → Database file to put the app back as it was.{% else %}This upload was started without a snapshot: there's no copy to go back to.{% endif %}
+        Accounts are never part of it and never changed by an import.</div>
+    </div>
+  </div>
+  <form method="post" action="/admin/import/{{ b.id }}/run" class="box" style="padding:16px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#f2f8fc">
+    <div>
+      <b style="font-size:16px">Import {{ totals.get('new', 0) }} new, link {{ totals.get('link', 0) }}, archive {{ totals.get('archive', 0) }}</b>
+      <div class="note">{{ 'Takes the snapshot, then imports' if b.safety else 'Imports' }} every step in one go. If anything fails, nothing is saved.</div>
+    </div>
+    <button class="btn" {% if unconfirmed %}disabled title="Check every step first"{% endif %}>{{ 'Take snapshot and import' if b.safety else 'Import without a snapshot' }}</button>
   </form>
 
 {% elif mode == 'log' %}
@@ -400,7 +850,7 @@
   <p class="muted" style="margin:0 0 6px">What happened to every row. "Differs" lines are where the sheet and the app disagree; the app's value was kept.</p>
   <div class="counts">
     <a href="?"><span class="pill">All</span></a>
-    {% for a, label in [('new', 'New'), ('archive', 'Archived'), ('link', 'Linked'), ('exists', 'Already here'), ('diff', 'Differences'), ('problem', 'Problem'), ('skip', 'Skipped'), ('customer', 'Customers')] %}
+    {% for a, label in [('new', 'New'), ('archive', 'Archived'), ('link', 'Linked'), ('exists', 'Already here'), ('diff', 'Differences'), ('problem', 'Problem'), ('skip', 'Left out'), ('customer', 'Customers')] %}
       {% if counts.get(a) or a == 'diff' %}<a href="?action={{ a }}{% if fid %}&file={{ fid }}{% endif %}"><span class="pill {{ a }}">{{ label }}{% if counts.get(a) %} {{ counts[a] }}{% endif %}</span></a>{% endif %}
     {% endfor %}
   </div>
@@ -412,20 +862,22 @@
     <input type="hidden" name="action" value="{{ action }}">
     <button class="secondary">Show</button>
   </form>
-  <div class="panel tablewrap">
-    <table>
-      <tr><th>Tab</th><th>Row</th><th>Result</th><th>Record</th><th>Notes</th></tr>
-      {% for r in rows %}
-        <tr>
-          <td>{{ r.sheet or '—' }}</td>
-          <td>{{ r.row_no or '' }}</td>
-          <td><span class="pill {{ r.action }}">{{ r.action }}</span></td>
-          <td>{% if r.record_url %}<a href="{{ r.record_url }}">{{ r.record_label }}</a>{% else %}{{ r.record_label or '' }}{% endif %}</td>
-          <td class="note">{{ r.message or '' }}</td>
-        </tr>
-      {% else %}
-        <tr><td colspan="5" class="muted">Nothing here.</td></tr>
-      {% endfor %}
-    </table>
+  <div class="box">
+    <div class="rowsbox" style="border-top:0;max-height:640px">
+      <table>
+        <tr><th>Tab</th><th>Row</th><th>Result</th><th>Record</th><th>Notes</th></tr>
+        {% for r in rows %}
+          <tr>
+            <td>{{ r.sheet or '—' }}</td>
+            <td>{{ r.row_no or '' }}</td>
+            <td><span class="pill {{ r.action }}">{{ r.action }}</span></td>
+            <td>{% if r.record_url %}<a href="{{ r.record_url }}">{{ r.record_label }}</a>{% else %}{{ r.record_label or '' }}{% endif %}</td>
+            <td class="note">{{ r.message or '' }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="muted">Nothing here.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
   </div>
 {% endif %}

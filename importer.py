@@ -1,10 +1,22 @@
-"""Import data (v1.27): bring the old Excel sheets into the app, with a preview before anything is saved.
+"""Import data (v1.27; guided import v1.28): bring the old Excel sheets into the app, checked before anything is saved.
 
-Admin → Import data (/admin/import; permission import_data: SuperAdmin, Admin).
+Admin → Import data (/admin/import; permission import_data: SuperAdmin, Admin). Since v1.28 the same start page also
+restores a whole database file (.db, app.py's /admin/restore); both start with the safety snapshot ticked.
+
+v1.28 (guided import): after the upload, an overview, then one step per tab (issues on top with their choices, the
+sheet's columns matched to fields with a sample of the rows and a "looks right" tick, then every row), a Customers
+step, an All issues page and Review & import. Every page works the upload out by running ALL steps in one database
+transaction and rolling it back (run_upload), so nothing is saved until the last step's "Take snapshot and import",
+which runs the same thing and commits it: everything or nothing. Rows are marked ✓ ok / ⚑ check / ⚑ problem
+(level()); a tab whose rows are all already in the app gets a "no changes" flag. Choices are kept on the upload until
+then: column mapping and location values (import_files.mapping), rows left out and the "looks right" tick
+(import_files.options), customer decisions (import_batches.customer_picks).
+
+The v1.27 description below still holds for what each step does with a row:
 
 1. Upload one sheet or several at once. Every tab of every file becomes one step; its kind (ultrasound stock, other
    stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners) is guessed from the file name
-   and the column names, and can be changed. Tabs that aren't imported yet (owed cores, parts/vendor returns: v1.28)
+   and the column names, and can be changed. Tabs that aren't imported yet (owed cores, parts/vendor returns: v1.29)
    or that hold only totals are skipped with the reason shown.
 2. The steps run in a fixed order: stock → cores on shelves → customers → repairs at vendors → our items at
    vendors → loaners, so later steps can link to what earlier ones made. A step opens once the ones before it are
@@ -17,8 +29,9 @@ Admin → Import data (/admin/import; permission import_data: SuperAdmin, Admin)
    punctuation) = one customer. A name close to an existing customer or to another name in the batch asks
    "Do you mean ...?" (Yes links it, No creates a new customer). A name that is only a number (e.g. "626") is
    created and flagged for a look.
-5. The first Import in a batch saves a backup of the data first (accounts left out), downloadable from the batch;
-   a bad import is undone by restoring it (/admin/restore). There's no per-import Undo (owner's call).
+5. A snapshot of the data (accounts left out) is taken right before the import (v1.28: only if the upload's
+   "Take a safety snapshot first" was left ticked), downloadable from the upload; a bad import is undone by restoring
+   it (Import data → Database file). There's no per-import Undo (owner's call).
 6. Re-imports: **the app wins.** A row that's already in the app (same sheet row key, or the same serial and
    model) is never changed; the differences between the sheet and the app are written to the Import log.
 7. Open records more than 6 months old (by the sheet's date) are archived on import (STALE_DAYS).
@@ -64,6 +77,8 @@ CREATE TABLE IF NOT EXISTS import_customer_names (       -- a name on the sheets
  name_key TEXT PRIMARY KEY, client_id INTEGER NOT NULL, decided_by TEXT, decided_at TEXT);
 CREATE TABLE IF NOT EXISTS import_mappings (
  kind TEXT PRIMARY KEY, mapping TEXT NOT NULL, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS restore_log (                 -- v1.28: database restores, listed on Import data
+ id INTEGER PRIMARY KEY, at TEXT NOT NULL, by TEXT, filename TEXT, units INTEGER, repairs INTEGER, cores INTEGER, safety INTEGER);
 CREATE INDEX IF NOT EXISTS idx_import_files ON import_files(batch_id);
 CREATE INDEX IF NOT EXISTS idx_import_results ON import_results(batch_id, file_id);
 """
@@ -74,6 +89,10 @@ def ensure_import_schema(c):
     have = {r[1] for r in c.execute('PRAGMA table_info(units)')}
     if 'import_key' not in have:
         c.execute('ALTER TABLE units ADD COLUMN import_key TEXT')
+    have = {r[1] for r in c.execute('PRAGMA table_info(import_batches)')}
+    for name, typ in (('safety', 'INTEGER NOT NULL DEFAULT 1'), ('customer_picks', 'TEXT')):     # v1.28
+        if name not in have:
+            c.execute(f'ALTER TABLE import_batches ADD COLUMN {name} {typ}')
 
 
 def now_iso():
@@ -128,9 +147,9 @@ KINDS = {
 }
 CUSTOMERS_ORDER = 4
 # Tabs we recognise but don't import (yet).
-PARKED = [(['customer owed cores', 'owed cores'], 'Customer owed cores: a tracker coming in v1.28'),
-          (['cores owed to vendor'], 'Cores owed to vendors: a tracker coming in v1.28'),
-          (['parts returns', 'vendor returns'], 'Returns to vendors for credit: a tracker coming in v1.28'),
+PARKED = [(['customer owed cores', 'owed cores'], 'Customer owed cores: a tracker coming in v1.29'),
+          (['cores owed to vendor'], 'Cores owed to vendors: a tracker coming in v1.29'),
+          (['parts returns', 'vendor returns'], 'Returns to vendors for credit: a tracker coming in v1.29'),
           (['where to send'], 'Which vendor repairs what: reference only, not imported')]
 KIND_CHOICES = [(k, v['label']) for k, v in sorted(KINDS.items(), key=lambda kv: kv[1]['order'])] + [('skip', "Don't import")]
 
@@ -891,16 +910,18 @@ def apply_rows(ctx, f, rows, code_maker):
     results, counts = [], Counter()
     created = now_iso()
     add_products = json.loads(f['options'] or '{}').get('add_products', kind == 'stock_other')
+    matcher = PD.product_matcher(c) if kind in ('stock_us', 'stock_other') else None
     for row in rows:
         a, rec = row['action'], row['rec']
         counts[a] += 1
         url = label = None
         msg = '; '.join(row['msgs'] + row['diffs'])
         if a in ('new', 'archive') and kind in ('stock_us', 'stock_other'):
-            if add_products and rec['manufacturer'] and not PD.product_matcher(c)(rec['manufacturer'], rec['model']):
+            if add_products and rec['manufacturer'] and not matcher(rec['manufacturer'], rec['model']):
                 cat = 'OTH' if kind == 'stock_other' else 'PRB'
                 c.execute("INSERT OR IGNORE INTO products(category, manufacturer, model, display_name, review_status, active) VALUES (?,?,?,?,?,1)",
                           (cat, rec['manufacturer'], rec['model'], f"{rec['manufacturer']} {rec['model']}", 'Pending Review'))
+                matcher = PD.product_matcher(c)        # v1.28: rebuilt only when a product was added (was once per row)
             code = code_maker(c, 'CC')
             uid = c.execute("""INSERT INTO units(source_sheet, source_row, manufacturer, product_raw, product_key, serial, cost, dom, notes,
                                location_raw, physical_location, status, condition, review, inventory_code, received_by, import_key)
@@ -1019,6 +1040,147 @@ def apply_customers(c, batch, groups, choices_):
     return dict(made)
 
 
+# ---------------------------------------------------------------- v1.28: one run for the whole upload
+# Every step is worked out by running the whole upload, in step order, inside one database transaction: stock first,
+# then cores on shelves, customers, repairs, our items at vendors, loaners, so a later step sees what an earlier one
+# would add (a loan links to the stock item step 1 creates). For the previews the transaction is rolled back, so
+# nothing is saved; the final "Take snapshot and import" runs the very same thing and commits it, all or nothing.
+SAVED = ('new', 'archive', 'link')
+INFO = ('Manufacturer worked out from the model', 'Already in the app as', 'Closed on the sheet: kept as history')
+LEFT_OUT = 'Left out (your choice)'
+
+
+def level(row):
+    """ok (✓ green, goes in as it is), ck (⚑ yellow, a small thing to look at) or pr (⚑ red, left out unless fixed)."""
+    if row['action'] == 'problem':
+        return 'pr'
+    if row['action'] in ('skip', 'archive', 'link') or row['diffs']:
+        return 'ck'
+    if any(not m.startswith(INFO) for m in row['msgs']):
+        return 'ck'
+    return 'ok'
+
+
+def row_id(row):
+    return row['key'] or f"row{row['n']}"
+
+
+def default_picks(groups):
+    out = {}
+    for gr in groups:
+        if gr['kind'] == 'match':
+            out[gr['key']] = f"link:{gr['client']['id']}"
+        elif gr['kind'] == 'similar' and gr['sure']:
+            out[gr['key']] = f"merge:{gr['suggest_key']}" if gr['suggest_key'] else f"link:{gr['suggest']['id']}"
+        else:
+            out[gr['key']] = 'new'
+    return out
+
+
+def customer_level(gr, pick):
+    return 'ck' if gr['kind'] in ('similar', 'flag') else 'ok'
+
+
+def plan_steps(batch, files):
+    """The upload's steps in run order: one per tab being imported, plus Customers when repairs or loaners need them."""
+    items = [{'type': 'file', 'order': KINDS[f['kind']]['order'], 'f': f, 'key': f'f{f["id"]}',
+              'label': KINDS[f['kind']]['label'], 'confirmed': bool(json.loads(f['options'] or '{}').get('confirmed'))}
+             for f in files if f['kind'] in KINDS and f['state'] != 'skipped']
+    if any(s['f']['kind'] in ('repairs_vendor', 'loaners') for s in items):
+        items.append({'type': 'customers', 'order': CUSTOMERS_ORDER, 'f': None, 'key': 'customers', 'label': 'Customers',
+                      'confirmed': batch['customer_picks'] is not None})
+    items.sort(key=lambda s: (s['order'], s['f']['id'] if s['f'] else 0))
+    for i, s in enumerate(items, 1):
+        s['n'] = i
+    return items
+
+
+def run_upload(c, bid, code_maker, keep=False):
+    """Work out (keep=False, rolled back) or import (keep=True, committed) a whole upload. Returns what each step found:
+    {'plan', 'rows': {file id: rows}, 'counts': {file id: Counter}, 'groups', 'picks', 'made'}."""
+    c.execute('BEGIN IMMEDIATE')
+    try:
+        b = c.execute('SELECT * FROM import_batches WHERE id=?', (bid,)).fetchone()
+        if keep and b['finished_at']:
+            raise ValueError('already imported')
+        files = c.execute('SELECT * FROM import_files WHERE batch_id=? ORDER BY id', (bid,)).fetchall()
+        plan = plan_steps(b, files)
+        res = {'plan': plan, 'rows': {}, 'counts': {}, 'groups': [], 'picks': {}, 'made': {}}
+        for s in plan:
+            if s['type'] == 'customers':
+                groups = customer_groups(c, files)
+                picks = default_picks(groups)
+                picks.update({k: v for k, v in json.loads(b['customer_picks'] or '{}').items() if k in picks})
+                res['groups'], res['picks'] = groups, picks
+                res['made'] = apply_customers(c, b, groups, picks)
+                if keep:
+                    for gr in groups:
+                        c.execute('INSERT INTO import_results(batch_id, file_id, row_no, action, record_url, record_label, message) VALUES (?,?,?,?,?,?,?)',
+                                  (bid, None, None, 'customer', None, gr['name'], f"{picks.get(gr['key']) or 'new'} ({gr['count']} rows)"))
+                b = c.execute('SELECT * FROM import_batches WHERE id=?', (bid,)).fetchone()
+                continue
+            f = s['f']
+            ctx = Ctx(c, b)
+            rows = evaluate(ctx, f)
+            out = set(json.loads(f['options'] or '{}').get('leave_out', []))
+            for r in rows:
+                if r['action'] in SAVED and row_id(r) in out:
+                    r['action'], r['msgs'] = 'skip', [LEFT_OUT] + r['msgs']
+                r['level'], r['id'], r['chosen_out'] = level(r), row_id(r), row_id(r) in out
+            res['rows'][f['id']] = rows
+            counts, _ = apply_rows(ctx, f, rows, code_maker)
+            res['counts'][f['id']] = Counter(counts)
+            if keep:
+                c.execute("UPDATE import_files SET state='imported', imported_at=?, result=? WHERE id=?", (now_iso(), json.dumps(counts), f['id']))
+        if keep:
+            c.execute('UPDATE import_batches SET finished_at=? WHERE id=?', (now_iso(), bid))
+            c.commit()
+        else:
+            c.rollback()
+    except Exception:
+        c.rollback()
+        raise
+    return res
+
+
+def summarise(res):
+    """Per step: counts of ✓ / ⚑ / ⚑, rows saved, already here, no-changes flag and an overall status."""
+    out = {}
+    for s in res['plan']:
+        if s['type'] == 'customers':
+            lv = Counter(customer_level(gr, res['picks'].get(gr['key'])) for gr in res['groups'])
+            d = {'ok': lv['ok'], 'ck': lv['ck'], 'pr': 0, 'n': len(res['groups']), 'saved': len(res['groups']), 'exists': 0, 'no_changes': False}
+        else:
+            rows = res['rows'].get(s['f']['id'], [])
+            lv = Counter(r['level'] for r in rows)
+            acts = Counter(r['action'] for r in rows)
+            saved = sum(acts[a] for a in SAVED)
+            d = {'ok': lv['ok'], 'ck': lv['ck'], 'pr': lv['pr'], 'n': len(rows), 'saved': saved, 'exists': acts['exists'], 'acts': acts,
+                 'no_changes': saved == 0 and acts['exists'] > 0}
+        d['status'] = 'pr' if d['pr'] else 'ck' if d['ck'] or d['no_changes'] else 'ok'
+        out[s['key']] = d
+    return out
+
+
+def issue_list(res):
+    """Every row that needs a look, red first: [{step, fid, f, row}] plus customer groups to decide."""
+    items = []
+    for s in res['plan']:
+        if s['type'] == 'file':
+            for r in res['rows'].get(s['f']['id'], []):
+                if r['level'] != 'ok':
+                    items.append({'step': s, 'f': s['f'], 'row': r, 'level': r['level']})
+    items.sort(key=lambda x: (x['level'] != 'pr', x['step']['n'], x['row']['n']))
+    custs = [gr for gr in res['groups'] if gr['kind'] in ('similar', 'flag')]
+    return items, custs
+
+
+def log_restore(c, filename, counts, safety, actor):
+    """v1.28: a database restore is listed on Import data with the Excel uploads (written into the restored database)."""
+    c.execute('INSERT INTO restore_log(at, by, filename, units, repairs, cores, safety) VALUES (?,?,?,?,?,?,?)',
+              (now_iso(), actor, filename[:200], counts[0], counts[1], counts[2], 1 if safety else 0))
+
+
 # ---------------------------------------------------------------- routes
 def register_import_routes(app, conn, base_dir, db_path, code_maker):
     body = (Path(base_dir) / 'imports.html').read_text(encoding='utf-8')
@@ -1035,40 +1197,50 @@ def register_import_routes(app, conn, base_dir, db_path, code_maker):
     def files_of(c, bid):
         return c.execute('SELECT * FROM import_files WHERE batch_id=? ORDER BY id', (bid,)).fetchall()
 
-    def steps(c, b):
-        """The batch's steps in run order, each with whether it can run yet."""
-        fs = files_of(c, b['id'])
-        items = []
-        for f in fs:
-            order = KINDS[f['kind']]['order'] if f['kind'] in KINDS else 99
-            items.append({'type': 'file', 'order': order, 'f': f, 'done': f['state'] in ('imported', 'skipped')})
-        if any(f['kind'] in ('repairs_vendor', 'loaners') and f['state'] != 'skipped' for f in fs):
-            done = b['customers'] is not None
-            items.append({'type': 'customers', 'order': CUSTOMERS_ORDER, 'f': None, 'done': done})
-        items.sort(key=lambda s: (s['order'], s['f']['id'] if s['f'] else 0))
-        # A step can run once every step of an earlier kind is imported or skipped (tabs of the same kind side by side).
-        for s in items:
-            s['open'] = s['order'] != 99 and all(x['done'] or x['order'] >= s['order'] for x in items)
-        return items
+    def work_out(bid):
+        """The rolled-back run of the whole upload (see run_upload) and its summary."""
+        c = conn()
+        try:
+            res = run_upload(c, bid, code_maker)
+        finally:
+            c.close()
+        return res, summarise(res)
 
-    def step_open(c, b, fid):
-        for s in steps(c, b):
-            if s['type'] == 'file' and s['f']['id'] == fid:
-                return s['open']
-        return False
+    def step_url(bid, s):
+        return url_for('import_customers', bid=bid) if s['type'] == 'customers' else url_for('import_step', bid=bid, fid=s['f']['id'])
 
+    def neighbours(bid, plan, key):
+        i = next((j for j, s in enumerate(plan) if s['key'] == key), 0)
+        prev = step_url(bid, plan[i - 1]) if i > 0 else url_for('import_batch', bid=bid)
+        nxt = step_url(bid, plan[i + 1]) if i + 1 < len(plan) else url_for('import_review', bid=bid)
+        return prev, nxt, i + 1
+
+    def finished_guard(b):
+        if b['finished_at']:
+            flash('This upload is already imported.')
+            return redirect(url_for('import_batch', bid=b['id']))
+        return None
+
+    # ----- start: Excel sheets or a database file -----
     @app.get('/admin/import')
     def import_home():
         c = conn()
         batches = c.execute("""SELECT b.*, (SELECT COUNT(*) FROM import_files f WHERE f.batch_id=b.id) n_files,
-                               (SELECT COUNT(*) FROM import_files f WHERE f.batch_id=b.id AND f.state='imported') n_done,
-                               (SELECT COUNT(*) FROM import_results r WHERE r.batch_id=b.id AND r.action IN ('new','archive','link')) n_saved
-                               FROM import_batches b ORDER BY b.id DESC LIMIT 50""").fetchall()
+                               (SELECT COUNT(*) FROM import_results r WHERE r.batch_id=b.id AND r.action IN ('new','archive','link')) n_saved,
+                               (SELECT COUNT(*) FROM import_results r WHERE r.batch_id=b.id AND r.action IN ('problem','skip')) n_out
+                               FROM import_batches b ORDER BY b.id DESC LIMIT 30""").fetchall()
+        restores = c.execute('SELECT * FROM restore_log ORDER BY id DESC LIMIT 30').fetchall()
         c.close()
-        return render(mode='home', batches=batches, stale_days=STALE_DAYS)
+        recent = [{'type': 'excel', 'at': b['created_at'], 'b': b} for b in batches] + [{'type': 'db', 'at': r['at'], 'r': r} for r in restores]
+        recent.sort(key=lambda x: x['at'] or '', reverse=True)
+        from auth import roles_of
+        return render(mode='start', recent=recent[:30], src=request.args.get('source', 'excel'),
+                      is_super='SuperAdmin' in roles_of(g.user), can_restore=__import__('auth').can('restore'))
 
     @app.post('/admin/import')
     def import_upload():
+        if request.form.get('safety') != 'yes' and request.form.get('skip_confirm') != 'yes':
+            flash('Confirm skipping the safety snapshot (or tick "Take a safety snapshot first" again).'); return redirect(url_for('import_home'))
         uploads = [u for u in request.files.getlist('files') if u and u.filename]
         if not uploads:
             flash('Pick one or more Excel files (.xlsx).'); return redirect(url_for('import_home'))
@@ -1084,7 +1256,8 @@ def register_import_routes(app, conn, base_dir, db_path, code_maker):
         if problems:
             flash('Nothing uploaded: ' + '; '.join(problems)); return redirect(url_for('import_home'))
         c = conn()
-        bid = c.execute('INSERT INTO import_batches(created_by, created_at) VALUES (?,?)', (g.user['username'], now_iso())).lastrowid
+        bid = c.execute('INSERT INTO import_batches(created_by, created_at, safety) VALUES (?,?,?)',
+                        (g.user['username'], now_iso(), 1 if request.form.get('safety') == 'yes' else 0)).lastrowid
         remembered = {r['kind']: json.loads(r['mapping']) for r in c.execute('SELECT * FROM import_mappings')}
         for name, tabs in read:
             for sheet, hrow, headers, rows in tabs:
@@ -1099,24 +1272,37 @@ def register_import_routes(app, conn, base_dir, db_path, code_maker):
                     mapping['values'].update(old.get('values', {}))
                 if kind == 'cores_shelf':
                     mapping['shelves'] = [choices.location(h) or '' for h in headers]
-                options = {'limit': 50} if kind == 'cores_shelf' else ({'add_products': kind == 'stock_other'} if kind in ('stock_us', 'stock_other') else {})
                 c.execute("""INSERT INTO import_files(batch_id, filename, sheet, kind, note, header_row, headers, cells, mapping, options, state)
                              VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                          (bid, name, sheet, kind, note, hrow, json.dumps(headers), json.dumps(rows), json.dumps(mapping), json.dumps(options),
-                           'skipped' if kind == 'skip' else 'new'))
+                          (bid, name, sheet, kind, note, hrow, json.dumps(headers), json.dumps(rows), json.dumps(mapping),
+                           json.dumps(default_options(kind)), 'skipped' if kind == 'skip' else 'new'))
         c.commit(); c.close()
-        flash(f'Uploaded {len(read)} file{"s" if len(read) != 1 else ""}. Check what each tab is, then work through the steps in order.')
+        flash(f'Uploaded {len(read)} file{"s" if len(read) != 1 else ""}. Nothing is saved until the last step.')
         return redirect(url_for('import_batch', bid=bid))
 
+    # ----- overview of an upload -----
     @app.get('/admin/import/<int:bid>')
     def import_batch(bid):
         c = conn()
         b = load_batch(c, bid)
-        items = steps(c, b)
-        counts = {r['file_id']: dict(n=r['n'], saved=r['saved']) for r in c.execute(
-            """SELECT file_id, COUNT(*) n, SUM(action IN ('new','archive','link')) saved FROM import_results WHERE batch_id=? GROUP BY file_id""", (bid,))}
+        fs = files_of(c, bid)
+        if b['finished_at']:
+            counts = {r['file_id']: dict(n=r['n'], saved=r['saved'], out=r['out']) for r in c.execute(
+                """SELECT file_id, COUNT(*) n, SUM(action IN ('new','archive','link')) saved, SUM(action IN ('problem','skip')) out
+                   FROM import_results WHERE batch_id=? GROUP BY file_id""", (bid,))}
+            c.close()
+            return render(mode='done', b=b, files=fs, counts=counts)
         c.close()
-        return render(mode='batch', b=b, items=items, counts=counts)
+        res, summ = work_out(bid)
+        issues, custs = issue_list(res)
+        totals = {k: sum(d[k] for d in summ.values()) for k in ('ok', 'ck', 'pr')}
+        totals['no_changes'] = sum(1 for d in summ.values() if d['no_changes'])
+        first_open = next((s for s in res['plan'] if not s['confirmed']), None)
+        order = {s['f']['id']: s['n'] for s in res['plan'] if s['f']}
+        fs = sorted(fs, key=lambda f: (order.get(f['id'], 999), f['id']))     # step order, tabs left out last
+        return render(mode='overview', b=b, files=fs, plan=res['plan'], summ=summ, totals=totals, issues=issues[:6], custs=custs[:3],
+                      n_issues=len(issues) + len(custs), start_url=step_url(bid, first_open) if first_open else url_for('import_review', bid=bid),
+                      step_of={s['f']['id']: s for s in res['plan'] if s['f']}, here='overview')
 
     @app.post('/admin/import/<int:bid>/file/<int:fid>/kind')
     def import_kind(bid, fid):
@@ -1125,8 +1311,8 @@ def register_import_routes(app, conn, base_dir, db_path, code_maker):
         f = c.execute('SELECT * FROM import_files WHERE id=? AND batch_id=?', (fid, bid)).fetchone()
         if f is None:
             c.close(); abort(404)
-        if f['state'] == 'imported':
-            c.close(); flash('That tab is already imported.'); return redirect(url_for('import_batch', bid=bid))
+        if b['finished_at']:
+            c.close(); flash('This upload is already imported.'); return redirect(url_for('import_batch', bid=bid))
         kind = request.form.get('kind', '')
         if kind not in KINDS and kind != 'skip':
             c.close(); flash('Pick what the tab holds.'); return redirect(url_for('import_batch', bid=bid))
@@ -1134,161 +1320,228 @@ def register_import_routes(app, conn, base_dir, db_path, code_maker):
         mapping = auto_mapping(kind, headers, rows) if kind in KINDS else {'fields': {}, 'values': {}}
         if kind == 'cores_shelf':
             mapping['shelves'] = [choices.location(h) or '' for h in headers]
-        options = {'limit': 50} if kind == 'cores_shelf' else ({'add_products': kind == 'stock_other'} if kind in ('stock_us', 'stock_other') else {})
         c.execute("UPDATE import_files SET kind=?, mapping=?, options=?, state=?, note=? WHERE id=?",
-                  (kind, json.dumps(mapping), json.dumps(options), 'skipped' if kind == 'skip' else 'new',
+                  (kind, json.dumps(mapping), json.dumps(default_options(kind)), 'skipped' if kind == 'skip' else 'new',
                    "Left out by " + g.user['username'] if kind == 'skip' else '', fid))
-        if b['customers'] is not None and kind in ('repairs_vendor', 'loaners'):
-            pass
         c.commit(); c.close()
         flash('Saved')
         return redirect(url_for('import_batch', bid=bid))
 
-    @app.route('/admin/import/<int:bid>/file/<int:fid>/columns', methods=['GET', 'POST'])
-    def import_columns(bid, fid):
+    # ----- one guided step: issues, fields + sample, every row -----
+    @app.route('/admin/import/<int:bid>/step/<int:fid>', methods=['GET', 'POST'])
+    def import_step(bid, fid):
         c = conn()
         b = load_batch(c, bid)
         f = c.execute('SELECT * FROM import_files WHERE id=? AND batch_id=?', (fid, bid)).fetchone()
-        if f is None or f['kind'] not in KINDS:
+        if f is None or f['kind'] not in KINDS or f['state'] == 'skipped':
             c.close(); abort(404)
-        headers, rows = json.loads(f['headers']), json.loads(f['cells'])
+        stop = finished_guard(b)
+        if stop:
+            c.close(); return stop
+        headers, cells = json.loads(f['headers']), json.loads(f['cells'])
         mapping = json.loads(f['mapping'] or '{}') or {'fields': {}, 'values': {}}
         options = json.loads(f['options'] or '{}')
         if request.method == 'POST':
-            if f['state'] == 'imported':
-                c.close(); flash('That tab is already imported.'); return redirect(url_for('import_batch', bid=bid))
-            fields = {}
-            for key, label, req, aliases in KINDS[f['kind']]['fields']:
-                v = request.form.get('col_' + key, '')
-                fields[key] = int(v) if v.isdigit() and int(v) < len(headers) else None
-            missing = [label for key, label, req, aliases in KINDS[f['kind']]['fields'] if req and fields.get(key) is None]
-            mapping['fields'] = fields
-            values = {}
-            for i, (raw, count) in enumerate(location_values(f['kind'], headers, rows, mapping)):
-                target = request.form.get(f'val_{i}', '')
-                if f['kind'] == 'cores_shelf':
-                    pass
-                elif target in VALUE_TARGETS:
-                    values[raw] = target
-            mapping['values'] = values
+            form = request.form
+            problem = None
             if f['kind'] == 'cores_shelf':
-                shelves = []
-                for i, h in enumerate(headers):
-                    t = request.form.get(f'shelf_{i}', '')
-                    shelves.append(t if t in choices.LOCATIONS else '')
-                mapping['shelves'] = shelves
-                lim = request.form.get('limit', '50')
+                mapping['shelves'] = [form.get(f'shelf_{i}', '') if form.get(f'shelf_{i}', '') in choices.LOCATIONS else '' for i in range(len(headers))]
+                lim = form.get('limit', '50')
                 options['limit'] = max(0, min(int(lim), MAX_ROWS)) if lim.isdigit() else 50
+            elif any(k.startswith('map_') for k in form):
+                fields, keys = {}, {k for k, *_ in KINDS[f['kind']]['fields']}
+                for i in range(len(headers)):
+                    key = form.get(f'map_{i}', '')
+                    if key in keys:
+                        if key in fields:
+                            problem = f'Two columns go to the same field ({dict((k, l) for k, l, *_ in KINDS[f["kind"]]["fields"])[key]}). Pick one.'
+                        fields[key] = i
+                missing = [label for key, label, req, _ in KINDS[f['kind']]['fields'] if req and key not in fields]
+                if missing and not problem:
+                    problem = 'Pick a column for: ' + ', '.join(missing)
+                if not problem:
+                    mapping['fields'] = {k: fields.get(k) for k in keys}
+            values = {}
+            for i, (raw, count) in enumerate(location_values(f['kind'], headers, cells, mapping)):
+                target = form.get(f'val_{i}', '')
+                if target in VALUE_TARGETS:
+                    values[raw] = target
+            if f['kind'] != 'cores_shelf' and values:
+                mapping['values'] = values
             if f['kind'] in ('stock_us', 'stock_other'):
-                options['add_products'] = bool(request.form.get('add_products'))
-            if missing:
-                c.close(); flash('Pick a column for: ' + ', '.join(missing)); return redirect(url_for('import_columns', bid=bid, fid=fid))
-            c.execute("UPDATE import_files SET mapping=?, options=?, state='mapped' WHERE id=?", (json.dumps(mapping), json.dumps(options), fid))
-            names = {k: hkey(headers[v]) for k, v in fields.items() if v is not None}
+                options['add_products'] = bool(form.get('add_products'))
+            out = set(options.get('leave_out', []))
+            for k in form:
+                if k.startswith('row|'):
+                    rid = k[4:]
+                    (out.add if form.get('out|' + rid) == 'out' else out.discard)(rid)
+            options['leave_out'] = sorted(out)
+            options['confirmed'] = form.get('confirmed') == 'yes'
+            c.execute('UPDATE import_files SET mapping=?, options=? WHERE id=?', (json.dumps(mapping), json.dumps(options), fid))
+            names = {k: hkey(headers[v]) for k, v in mapping.get('fields', {}).items() if v is not None and v < len(headers)}
             c.execute('INSERT OR REPLACE INTO import_mappings(kind, mapping, updated_at) VALUES (?,?,?)',
-                      (f['kind'], json.dumps({'header_names': names, 'values': values}), now_iso()))
+                      (f['kind'], json.dumps({'header_names': names, 'values': mapping.get('values', {})}), now_iso()))
             c.commit(); c.close()
-            flash('Columns saved. Check the preview, then import.')
-            return redirect(url_for('import_rows', bid=bid, fid=fid))
-        samples = []
-        for i, h in enumerate(headers):
-            vals = [txt(r[i]) for r in rows if i < len(r) and txt(r[i])][:3]
-            samples.append({'i': i, 'name': txt(h) or f'Column {i + 1}', 'samples': vals, 'filled': sum(1 for r in rows if i < len(r) and txt(r[i]))})
-        values = location_values(f['kind'], headers, rows, mapping)
+            if problem:
+                flash(problem); return redirect(url_for('import_step', bid=bid, fid=fid))
+            if form.get('go') == 'next':
+                if not options['confirmed']:
+                    flash('Tick "The fields and samples look right" first.'); return redirect(url_for('import_step', bid=bid, fid=fid))
+                res, _ = work_out(bid)
+                return redirect(neighbours(bid, res['plan'], f'f{fid}')[1])
+            flash('Saved. The rows below are checked again with your choices.')
+            return redirect(url_for('import_step', bid=bid, fid=fid, show=request.args.get('show', '')))
         c.close()
-        return render(mode='columns', b=b, f=f, kind=KINDS[f['kind']], fields=KINDS[f['kind']]['fields'], mapping=mapping, samples=samples,
+        res, summ = work_out(bid)
+        rows = res['rows'].get(fid, [])
+        prev, nxt, n = neighbours(bid, res['plan'], f'f{fid}')
+        show = request.args.get('show', '')
+        by_n = {}
+        for r in rows:
+            by_n.setdefault(r['n'], r['level'] if r['level'] != 'ok' or r['n'] not in by_n else by_n[r['n']])
+        first = (f['header_row'] or 0) + 2
+        sample = [{'n': first + i, 'cells': [txt(v) for v in r], 'level': by_n.get(first + i, '')}
+                  for i, r in enumerate(cells) if any(txt(v) for v in r)][:8]
+        cols = [i for i, h in enumerate(headers) if txt(h) or any(i < len(r) and txt(r[i]) for r in cells)]
+        empty_cols = [txt(h) or f'Column {i + 1}' for i, h in enumerate(headers) if i not in cols]
+        field_of = {v: k for k, v in mapping.get('fields', {}).items() if v is not None}
+        values = location_values(f['kind'], headers, cells, mapping)
+        return render(mode='step', b=b, f=f, kind=KINDS[f['kind']], plan=res['plan'], summ=summ, here=f'f{fid}', step_n=n,
+                      d=summ[f'f{fid}'], issues=[r for r in rows if r['level'] != 'ok'][:300], rows=[r for r in rows if not show or r['level'] == show][:2000],
+                      show=show, prev=prev, nxt=nxt, headers=headers, cols=cols, empty_cols=empty_cols, sample=sample, field_of=field_of,
+                      fields=KINDS[f['kind']]['fields'], options=options, mapping=mapping, locations=choices.LOCATIONS,
                       values=[(raw, count, mapping.get('values', {}).get(raw, value_target_default(raw))) for raw, count in values]
-                      if f['kind'] != 'cores_shelf' else [], shelves=[(i, txt(h), (mapping.get('shelves') or [''] * len(headers))[i] if i < len(mapping.get('shelves') or []) else '', cnt)
-                                                            for i, (h, cnt) in enumerate(zip(headers, [s['filled'] for s in samples])) if txt(h)],
-                      value_targets=VALUE_TARGETS, locations=choices.LOCATIONS, options=options, rows_n=len(rows))
+                      if f['kind'] != 'cores_shelf' else [], value_targets=VALUE_TARGETS,
+                      shelves=(mapping.get('shelves') or []) + [''] * len(headers))
+
+    @app.get('/admin/import/<int:bid>/file/<int:fid>/columns')
+    def import_columns(bid, fid):
+        return redirect(url_for('import_step', bid=bid, fid=fid))           # v1.27 links
 
     @app.get('/admin/import/<int:bid>/file/<int:fid>/preview')
     def import_rows(bid, fid):
-        c = conn()
-        b = load_batch(c, bid)
-        f = c.execute('SELECT * FROM import_files WHERE id=? AND batch_id=?', (fid, bid)).fetchone()
-        if f is None or f['kind'] not in KINDS:
-            c.close(); abort(404)
-        show = request.args.get('show', '')
-        if f['state'] == 'imported':
-            res = c.execute('SELECT * FROM import_results WHERE file_id=? ORDER BY id', (fid,)).fetchall()
-            c.close()
-            return redirect(url_for('import_log', bid=bid, file=fid))
-        rows = evaluate(Ctx(c, b), f)
-        counts = Counter(r['action'] for r in rows)
-        can_run = step_open(c, b, fid)
-        c.close()
-        shown = [r for r in rows if not show or r['action'] == show]
-        return render(mode='preview', b=b, f=f, kind=KINDS[f['kind']], rows=shown[:2000], total=len(rows), counts=counts, show=show,
-                      can_run=can_run, hidden=max(0, len(shown) - 2000))
+        return redirect(url_for('import_step', bid=bid, fid=fid))
 
-    @app.post('/admin/import/<int:bid>/file/<int:fid>/apply')
-    def import_apply(bid, fid):
-        c = conn()
-        b = load_batch(c, bid)
-        f = c.execute('SELECT * FROM import_files WHERE id=? AND batch_id=?', (fid, bid)).fetchone()
-        if f is None or f['kind'] not in KINDS:
-            c.close(); abort(404)
-        if f['state'] == 'imported':
-            c.close(); flash('That tab is already imported.'); return redirect(url_for('import_batch', bid=bid))
-        if not step_open(c, b, fid):
-            c.close(); flash('Finish the steps above this one first.'); return redirect(url_for('import_batch', bid=bid))
-        if not b['backup_file']:
-            name = backup_copy(db_path, bid)
-            c.execute('UPDATE import_batches SET backup_file=? WHERE id=?', (name, bid))
-            c.commit()
-            b = load_batch(c, bid)
-        ctx = Ctx(c, b)
-        rows = evaluate(ctx, f)
-        counts, _ = apply_rows(ctx, f, rows, code_maker)
-        c.execute("UPDATE import_files SET state='imported', imported_at=?, result=? WHERE id=?", (now_iso(), json.dumps(counts), fid))
-        if all(x['state'] in ('imported', 'skipped') for x in files_of(c, bid)):
-            c.execute('UPDATE import_batches SET finished_at=? WHERE id=?', (now_iso(), bid))
-        c.commit(); c.close()
-        saved = counts.get('new', 0) + counts.get('archive', 0) + counts.get('link', 0)
-        flash(f"Imported {f['sheet']}: {saved} saved, {counts.get('exists', 0)} already here, "
-              f"{counts.get('problem', 0) + counts.get('skip', 0)} left out. Details are in the import log.")
-        return redirect(url_for('import_batch', bid=bid))
-
-    @app.post('/admin/import/<int:bid>/file/<int:fid>/skip')
-    def import_skip(bid, fid):
-        c = conn()
-        load_batch(c, bid)
-        f = c.execute('SELECT * FROM import_files WHERE id=? AND batch_id=?', (fid, bid)).fetchone()
-        if f is None:
-            c.close(); abort(404)
-        if f['state'] != 'imported':
-            c.execute("UPDATE import_files SET state='skipped', note=? WHERE id=?", ('Left out by ' + g.user['username'], fid))
-            c.commit()
-        c.close()
-        return redirect(url_for('import_batch', bid=bid))
-
+    # ----- customers step -----
     @app.route('/admin/import/<int:bid>/customers', methods=['GET', 'POST'])
     def import_customers(bid):
         c = conn()
         b = load_batch(c, bid)
-        fs = files_of(c, bid)
-        groups = customer_groups(c, fs)
+        stop = finished_guard(b)
+        if stop:
+            c.close(); return stop
         if request.method == 'POST':
-            if b['customers'] is not None:
-                c.close(); flash('Customers for this import are already saved.'); return redirect(url_for('import_batch', bid=bid))
-            for s in steps(c, b):
-                if s['type'] == 'customers' and not s['open']:
-                    c.close(); flash('Finish the steps above this one first.'); return redirect(url_for('import_batch', bid=bid))
-            if not b['backup_file']:
-                c.execute('UPDATE import_batches SET backup_file=? WHERE id=?', (backup_copy(db_path, bid), bid)); c.commit()
-                b = load_batch(c, bid)
-            picks = {gr['key']: request.form.get('pick_' + gr['key'], '') for gr in groups}
-            made = apply_customers(c, b, groups, picks)
-            for gr in groups:
-                c.execute('INSERT INTO import_results(batch_id, file_id, row_no, action, record_url, record_label, message) VALUES (?,?,?,?,?,?,?)',
-                          (bid, None, None, 'customer', None, gr['name'], f"{picks.get(gr['key']) or 'new'} ({gr['count']} rows)"))
+            picks = json.loads(b['customer_picks'] or '{}')
+            for k, v in request.form.items():
+                if k.startswith('pick_') and (v == 'new' or re.match(r'^(link:\d+|merge:[a-z0-9]+)$', v)):
+                    picks[k[5:]] = v
+            c.execute('UPDATE import_batches SET customer_picks=? WHERE id=?', (json.dumps(picks), bid))
             c.commit(); c.close()
-            flash(f"Customers saved: {made.get('created', 0)} created, {made.get('linked', 0)} linked to existing customers, "
-                  f"{made.get('merged', 0)} merged with another name" + (f", {made['flagged']} flagged to check" if made.get('flagged') else '') + '.')
-            return redirect(url_for('import_batch', bid=bid))
+            res, _ = work_out(bid)
+            if request.form.get('go') == 'next':
+                return redirect(neighbours(bid, res['plan'], 'customers')[1])
+            flash('Saved.')
+            return redirect(url_for('import_customers', bid=bid))
         c.close()
-        return render(mode='customers', b=b, groups=groups, done=b['customers'] is not None)
+        res, summ = work_out(bid)
+        if not any(s['type'] == 'customers' for s in res['plan']):
+            return redirect(url_for('import_batch', bid=bid))
+        prev, nxt, n = neighbours(bid, res['plan'], 'customers')
+        return render(mode='customers', b=b, plan=res['plan'], summ=summ, here='customers', step_n=n, d=summ['customers'],
+                      groups=res['groups'], picks=res['picks'], prev=prev, nxt=nxt)
+
+    # ----- all issues -----
+    @app.route('/admin/import/<int:bid>/issues', methods=['GET', 'POST'])
+    def import_issues(bid):
+        c = conn()
+        b = load_batch(c, bid)
+        stop = finished_guard(b)
+        if stop:
+            c.close(); return stop
+        if request.method == 'POST':
+            form = request.form
+            for f in files_of(c, bid):
+                opts = json.loads(f['options'] or '{}')
+                out = set(opts.get('leave_out', []))
+                pre = f'row|{f["id"]}|'
+                touched = False
+                for k in form:
+                    if k.startswith(pre):
+                        rid = k[len(pre):]
+                        (out.add if form.get(f'out|{f["id"]}|{rid}') == 'out' else out.discard)(rid)
+                        touched = True
+                if touched:
+                    opts['leave_out'] = sorted(out)
+                    c.execute('UPDATE import_files SET options=? WHERE id=?', (json.dumps(opts), f['id']))
+            picks = json.loads(b['customer_picks'] or '{}') if b['customer_picks'] else None
+            new_picks = {k[5:]: v for k, v in form.items() if k.startswith('pick_') and (v == 'new' or re.match(r'^(link:\d+|merge:[a-z0-9]+)$', v))}
+            if new_picks:
+                picks = picks or {}
+                picks.update(new_picks)
+                c.execute('UPDATE import_batches SET customer_picks=? WHERE id=?', (json.dumps(picks), bid))
+            c.commit(); c.close()
+            flash('Choices saved.')
+            return redirect(url_for('import_issues', bid=bid, sev=request.args.get('sev', ''), tab=request.args.get('tab', '')))
+        c.close()
+        res, summ = work_out(bid)
+        issues, custs = issue_list(res)
+        sev, tab = request.args.get('sev', ''), request.args.get('tab', '')
+        shown = [x for x in issues if (not sev or x['level'] == sev) and (not tab or x['step']['key'] == tab)]
+        shown_custs = custs if (sev in ('', 'ck') and tab in ('', 'customers')) else []
+        return render(mode='issues', b=b, plan=res['plan'], summ=summ, here='issues', items=shown[:1000], custs=shown_custs, picks=res['picks'],
+                      sev=sev, tab=tab, n_pr=sum(1 for x in issues if x['level'] == 'pr'), n_ck=sum(1 for x in issues if x['level'] == 'ck') + len(custs),
+                      n_all=len(issues) + len(custs), hidden=max(0, len(shown) - 1000))
+
+    # ----- review and the one real import -----
+    @app.get('/admin/import/<int:bid>/review')
+    def import_review(bid):
+        c = conn()
+        b = load_batch(c, bid)
+        stop = finished_guard(b)
+        if stop:
+            c.close(); return stop
+        c.close()
+        res, summ = work_out(bid)
+        issues, custs = issue_list(res)
+        unconfirmed = [s for s in res['plan'] if not s['confirmed']]
+        totals = Counter()
+        for s in res['plan']:
+            if s['f']:
+                totals.update(res['counts'].get(s['f']['id'], {}))
+        return render(mode='review', b=b, plan=res['plan'], summ=summ, here='review', res=res, problems=[x for x in issues if x['level'] == 'pr'][:50],
+                      n_problems=sum(1 for x in issues if x['level'] == 'pr'), unconfirmed=unconfirmed, totals=totals,
+                      step_url=lambda s: step_url(bid, s))
+
+    @app.post('/admin/import/<int:bid>/run')
+    def import_run(bid):
+        c = conn()
+        b = load_batch(c, bid)
+        stop = finished_guard(b)
+        if stop:
+            c.close(); return stop
+        plan = plan_steps(b, files_of(c, bid))
+        if not plan:
+            c.close(); flash('Nothing to import in this upload.'); return redirect(url_for('import_batch', bid=bid))
+        if any(not s['confirmed'] for s in plan):
+            c.close(); flash('Go through every step first (each needs its "looks right" tick, and Customers saved).')
+            return redirect(url_for('import_review', bid=bid))
+        if b['safety']:
+            c.execute('UPDATE import_batches SET backup_file=? WHERE id=?', (backup_copy(db_path, bid), bid))
+            c.commit()
+        try:
+            res = run_upload(c, bid, code_maker, keep=True)       # one transaction: everything, or nothing if it fails
+        except ValueError:
+            c.close(); flash('This upload is already imported.'); return redirect(url_for('import_batch', bid=bid))
+        finally:
+            c.close()
+        totals = Counter()
+        for cnt in res['counts'].values():
+            totals.update(cnt)
+        made = res['made']
+        flash(f"Imported: {sum(totals[a] for a in SAVED)} saved ({totals['new']} new, {totals['link']} linked, {totals['archive']} archived), "
+              f"{totals['exists']} already here, {totals['problem'] + totals['skip']} left out"
+              + (f"; customers: {made.get('created', 0)} created, {made.get('linked', 0) + made.get('merged', 0)} matched" if res['groups'] else '') + '.')
+        return redirect(url_for('import_batch', bid=bid))
 
     @app.get('/admin/import/<int:bid>/log')
     def import_log(bid):
@@ -1320,6 +1573,10 @@ def register_import_routes(app, conn, base_dir, db_path, code_maker):
             abort(404)
         path = Path(db_path).parent / 'backups' / b['backup_file']
         if not path.exists():
-            flash('That backup file is no longer on the server (the free plan clears files on restart).')
+            flash('That snapshot file is no longer on the server (the free plan clears files on restart).')
             return redirect(url_for('import_batch', bid=bid))
         return send_file(path, as_attachment=True, download_name=b['backup_file'], mimetype='application/octet-stream')
+
+
+def default_options(kind):
+    return {'limit': 50} if kind == 'cores_shelf' else ({'add_products': kind == 'stock_other'} if kind in ('stock_us', 'stock_other') else {})

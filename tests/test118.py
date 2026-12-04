@@ -1,5 +1,7 @@
 """v1.18 tests: Restore database keeps the safety copy on by default; skipping it needs the second confirmation.
 Nov 25, 2026 (no version change): Admins can restore too, but never accounts (the file's accounts are ignored).
+v1.28: the restore page is the Import data start page ("Database file"); /admin/restore only takes the upload and its
+GET redirects there. Checks changed on purpose: the page is read from /admin/import?source=db.
 Usage: python test118.py <app dir> <db>"""
 import io, os, shutil, sqlite3, sys, tempfile
 appdir, dbfile = sys.argv[1:3]
@@ -36,19 +38,21 @@ def upload(cl=sa, path=demo, **form):
     return cl.post('/admin/restore', data=data, headers=H, content_type='multipart/form-data')
 
 # ---- The page ----
-html = sa.get('/admin/restore').get_data(as_text=True)
+r = sa.get('/admin/restore')
+check(r.status_code == 302 and r.headers['Location'].endswith('/admin/import?source=db'), 'v1.28: /admin/restore opens Import data (Database file)')
+html = sa.get('/admin/import?source=db').get_data(as_text=True)
 check('name="safety" value="yes" checked' in html, 'safety copy ticked by default')
 check('Yes, skip it (5)' in html and 'id="skipyes" disabled' in html and 'setInterval' in html, 'second confirmation unlocks after 5 seconds')
 adm = login('admin2')
-check(adm.get('/admin/restore').status_code == 200 and 'accounts on this site are always kept' in adm.get('/admin/restore').get_data(as_text=True), 'Admins can open it (with the accounts note)')
-check(login('sales').get('/admin/restore').status_code == 403, 'Sales cannot')
+check(adm.get('/admin/import?source=db').status_code == 200 and 'accounts on this site are always kept' in adm.get('/admin/import?source=db').get_data(as_text=True), 'Admins can open it (with the accounts note)')
+check(login('sales').get('/admin/restore').status_code == 403 and login('sales').get('/admin/import?source=db').status_code == 403, 'Sales cannot')
 check(adm.get('/admin/backup').status_code == 403, 'backup download stays SuperAdmin-only')
 
 # ---- Unticked without the second confirmation: refused, nothing changes ----
 before = units()
 r = upload()
 check(r.status_code == 302 and units() == before, 'no safety + no confirmation refused')
-check(any('Confirm skipping the safety copy' in m for m in flashes(sa)), 'message explains')
+check(any('Confirm skipping the safety snapshot' in m for m in flashes(sa)), 'message explains')
 
 # ---- Default: safety copy downloaded ----
 r = upload(safety='yes')

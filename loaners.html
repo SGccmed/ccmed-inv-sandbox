@@ -97,26 +97,28 @@
   {% if overdue_n %}
     <div class="msg">{{ overdue_n }} open loan{{ 's' if overdue_n != 1 }} past the due date.</div>
   {% endif %}
-  <div class="panel tablewrap">
-    <table>
-      <tr><th>Loan</th><th>Customer</th><th>Item</th><th>Serial</th><th>Rep</th><th>Estimate #</th><th>Out</th><th>Due</th><th>Days out</th><th>Status</th></tr>
-      {% for l in loans %}
-        <tr>
-          <td><a href="/loaners/{{ l.id }}"><b>{{ l.code }}</b></a></td>
-          <td>{% if l.client_id %}<a href="/clients/{{ l.client_id }}">{{ l.customer }}</a>{% else %}{{ l.customer or '—' }}{% endif %}</td>
-          <td>{% if l.unit_id %}<a href="/unit/{{ l.unit_id }}">{{ l.model or l.unit_code }}</a>{% else %}{{ l.model or '—' }}{% endif %}</td>
-          <td><span data-copy>{{ l.serial or '' }}</span></td>
-          <td>{{ l.rep_full or l.rep or '—' }}</td>
-          <td>{{ l.estimate or '—' }}</td>
-          <td style="white-space:nowrap">{{ l.out_date|day if l.out_date else '—' }}</td>
-          <td style="white-space:nowrap" class="{% if l.overdue %}late{% endif %}">{{ l.due_date|day if l.due_date else '—' }}</td>
-          <td>{{ l.days if l.days is not none else '—' }}</td>
-          <td><span class="pill {{ l.status }}">{{ l.status }}</span></td>
-        </tr>
-      {% else %}
-        <tr><td colspan="10" class="muted">No loans here.</td></tr>
-      {% endfor %}
-    </table>
+  <div class="panel" style="padding:0;overflow:hidden">
+    <div class="tablewrap">
+      <table>
+        <tr><th>Loan</th><th>Customer</th><th>Item</th><th>Serial</th><th>Rep</th><th>Estimate #</th><th>Out</th><th>Due</th><th>Days out</th><th>Status</th></tr>
+        {% for l in loans %}
+          <tr>
+            <td><a href="/loaners/{{ l.id }}"><b>{{ l.code }}</b></a></td>
+            <td>{% if l.client_id %}<a href="/clients/{{ l.client_id }}">{{ l.customer }}</a>{% else %}{{ l.customer or '—' }}{% endif %}</td>
+            <td>{% if l.unit_id %}<a href="/unit/{{ l.unit_id }}">{{ l.model or l.unit_code }}</a>{% else %}{{ l.model or '—' }}{% endif %}</td>
+            <td><span data-copy>{{ l.serial or '' }}</span></td>
+            <td>{{ l.rep_full or l.rep or '—' }}</td>
+            <td>{{ l.estimate or '—' }}</td>
+            <td style="white-space:nowrap">{{ l.out_date|day if l.out_date else '—' }}</td>
+            <td style="white-space:nowrap" class="{% if l.overdue %}late{% endif %}">{{ l.due_date|day if l.due_date else '—' }}</td>
+            <td>{{ l.days if l.days is not none else '—' }}</td>
+            <td><span class="pill {{ l.status }}">{{ l.status }}</span></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="10" class="muted">No loans here.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
   </div>
 
 {% else %}

@@ -40,7 +40,8 @@ SUITES = [
     ('test123.py', 'v1.23 eval report: tab, photos, print page, Draft/Final/Sent, quote, reports to write', []),
     ('test125.py', 'v1.25 repair quotation layout (checklist / findings), staff emails, quote fields, + New repair quote', []),
     ('test126.py', 'v1.26 quotation print without browser header/footer, watermark on top, form in print order', []),
-    ('test127.py', 'v1.27 Import data (old sheets, preview first, re-imports), loaner records', []),
+    ('test127.py', 'v1.27 Import data (old sheets, guided since v1.28, re-imports), loaner records', []),
+    ('test128.py', 'v1.28 Import data redesign: start page (Excel or database), guided steps, nothing saved before the end, all or nothing', []),
     ('test124.py', 'v1.24 crash test: error page, unknown stages, Needs review rules, every page and form with junk', []),
 ]
 

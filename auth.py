@@ -343,7 +343,8 @@ ENDPOINT_PERMISSIONS = {
     # v1.27: imports (importer.py) and loaners (loaners.py)
     ("import_home", "*"): "import_data", ("import_upload", "*"): "import_data", ("import_batch", "*"): "import_data",
     ("import_kind", "*"): "import_data", ("import_columns", "*"): "import_data", ("import_rows", "*"): "import_data",
-    ("import_apply", "*"): "import_data", ("import_skip", "*"): "import_data", ("import_customers", "*"): "import_data",
+    ("import_step", "*"): "import_data", ("import_issues", "*"): "import_data", ("import_customers", "*"): "import_data",
+    ("import_review", "*"): "import_data", ("import_run", "*"): "import_data",   # v1.28: guided import
     ("import_log", "*"): "import_data", ("import_backup", "*"): "import_data",
     ("loaners_list", "*"): "restricted_stock", ("loaner_detail", "*"): "restricted_stock",
     ("loaner_edit", "*"): "loaner_manage", ("loaner_return", "*"): "loaner_manage", ("unit_loan_out", "*"): "loaner_manage",

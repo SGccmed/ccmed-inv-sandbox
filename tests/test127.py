@@ -5,8 +5,11 @@ order, column and location mapping, every kind of row (stock, other stock, cores
 "Do you mean", repairs at vendors, our items at vendors, loaners), stale records archived, backup before the
 first import, the import log, a second import of the same sheets (the app wins, differences logged), who can
 use it, and the loaner pages (loan out, return, customer tab, stock item box, sidebar count).
+v1.28: the import is guided (one step per tab, Customers, Review & import) and nothing is saved until the last step, so
+the checks go through the steps first and look at the data after the single import (changed on purpose).
 Usage: python test127.py <app dir> <db>"""
 import io, os, re, sqlite3, sys, tempfile
+from collections import Counter
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 appdir, dbfile = sys.argv[1:3]
@@ -39,8 +42,10 @@ page = lambda cl, p: cl.get(p).get_data(as_text=True)
 work = Path(tempfile.mkdtemp())
 names = make_fake_sheets.build(work)
 
-def upload(cl):
-    data = {'files': [(io.BytesIO((work / n).read_bytes()), n) for n in names]}
+def upload(cl, safety='yes'):
+    data = {'safety': safety, 'files': [(io.BytesIO((work / n).read_bytes()), n) for n in names]}
+    if safety != 'yes':
+        data['skip_confirm'] = 'yes'
     r = cl.post('/admin/import', data=data, headers=H, content_type='multipart/form-data')
     return r, int(r.headers['Location'].rstrip('/').split('/')[-1]) if r.status_code == 302 and '/admin/import/' in r.headers.get('Location', '') else None
 
@@ -56,28 +61,42 @@ def defaults(html):
     for m in re.finditer(r'<select name="([^"]+)"[^>]*>(.*?)</select>', html, re.S):
         sel = re.search(r'<option value="([^"]*)" selected|<option selected>([^<]*)<', m.group(2))
         data[m.group(1)] = (sel.group(1) if sel.group(1) is not None else sel.group(2)) if sel else ''
-    for m in re.finditer(r'<input type="checkbox" name="([^"]+)" value="([^"]*)" checked', html):
+    for m in re.finditer(r'<input type="checkbox" name="([^"]+)" value="([^"]*)"[^>]* checked', html):
         data[m.group(1)] = m.group(2)
-    for m in re.finditer(r'<input type="radio" name="([^"]+)" value="([^"]*)" checked', html):
+    for m in re.finditer(r'<input type="radio"[^>]*name="([^"]+)" value="([^"]*)" checked', html):
         data[m.group(1)] = m.group(2)
     for m in re.finditer(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', html):
         data.setdefault(m.group(1), m.group(2))
-    m = re.search(r'name="limit" value="(\d+)"', html)
+    m = re.search(r'name="limit"[^>]*value="(\d+)"', html)
     if m: data['limit'] = m.group(1)
     return data
 
-def columns(cl, bid, f, **changes):
-    html = page(cl, f'/admin/import/{bid}/file/{f["id"]}/columns')
-    data = defaults(html); data.update(changes)
-    return cl.post(f'/admin/import/{bid}/file/{f["id"]}/columns', data=data, headers=H), html
+# v1.28: one guided step per tab; nothing is saved until the last step (Review & import).
+def step(cl, bid, f, go='save', confirm=True, **changes):
+    url = f'/admin/import/{bid}/step/{f["id"]}'
+    html = page(cl, url)
+    data = defaults(html); data.update(go=go, **changes)
+    if confirm: data['confirmed'] = 'yes'
+    else: data.pop('confirmed', None)
+    return cl.post(url, data=data, headers=H), html
 
 def preview(cl, bid, f):
-    html = page(cl, f'/admin/import/{bid}/file/{f["id"]}/preview')
-    return {k: int(n) for k, n in re.findall(r'<span class="pill (\w+)">[A-Za-z ]+ (\d+)</span></a>', html)}, html
+    """Counts of what each row will do (from the step's Every row table) and the step page."""
+    html = page(cl, f'/admin/import/{bid}/step/{f["id"]}')
+    return Counter(re.findall(r'<td><span class="pill (new|archive|link|exists|problem|skip)">', html)), html
 
-def run(cl, bid, f):
-    r = cl.post(f'/admin/import/{bid}/file/{f["id"]}/apply', headers=H)
+def customers(cl, bid, go='next'):
+    html = page(cl, f'/admin/import/{bid}/customers')
+    data = defaults(html); data['go'] = go
+    return cl.post(f'/admin/import/{bid}/customers', data=data, headers=H), html
+
+def run(cl, bid):
+    r = cl.post(f'/admin/import/{bid}/run', headers=H)
     return r, flashes(cl)
+
+saved = lambda: (q1('SELECT COUNT(*) FROM units WHERE import_key IS NOT NULL')[0], q1('SELECT COUNT(*) FROM clients')[0],
+                 q1('SELECT COUNT(*) FROM core_items WHERE import_key IS NOT NULL')[0], q1('SELECT COUNT(*) FROM loaners WHERE import_key IS NOT NULL')[0],
+                 q1('SELECT COUNT(*) FROM customer_repairs WHERE import_key IS NOT NULL')[0])
 
 # ---- Who can use it ----
 for who, cl, want in (('sales', sales, 403), ('shipping', ship, 403), ('tech', tech, 403), ('admin', adm, 200), ('superadmin', sa, 200)):
@@ -86,6 +105,7 @@ check('href="/admin/import"' in page(adm, '/') and 'href="/admin/import"' not in
 check(tech.get('/loaners').status_code == 403 and sales.get('/loaners').status_code == 200, 'loaners: not for technicians')
 
 # ---- Upload and detection ----
+before = saved()
 r, bid = upload(adm)
 check(bid is not None, f'upload -> batch ({r.status_code})')
 kinds = {(f['filename'].split('FAKE_')[1][:22], f['sheet'].strip()): (f['kind'], f['state'], f['note'] or '') for f in db.execute('SELECT * FROM import_files WHERE batch_id=?', (bid,))}
@@ -97,35 +117,83 @@ want = {('Inventory_Ultrasound.xl', 'Location'): 'stock_us', ('Inventory_Ultraso
 for key, kind in want.items():
     got = next((v for k, v in kinds.items() if k[0].startswith(key[0][:18]) and k[1] == key[1]), None)
     check(got and got[0] == kind, f'{key} detected as {got}, want {kind}')
-check('v1.28' in kinds.get(next(k for k in kinds if k[1] == 'Cores owed to Vendor'), ('', '', ''))[2], 'owed-cores tabs say v1.28')
+check('v1.29' in kinds.get(next(k for k in kinds if k[1] == 'Cores owed to Vendor'), ('', '', ''))[2], 'owed-cores tabs say v1.29')
 html = page(adm, f'/admin/import/{bid}')
-check('Customers' in html and 'Waiting for the steps above' in html, 'steps page: customers step and waiting steps')
-loan_tab = tab(bid, 'Loaners', 'Loaners')
-r, fl = run(adm, bid, loan_tab)
-check(any('Finish the steps above' in m for m in fl) and q1('SELECT COUNT(*) FROM loaners WHERE import_key IS NOT NULL')[0] == 0, 'a later step cannot run first')
-check(q1('SELECT backup_file FROM import_batches WHERE id=?', bid)[0] is None, 'no backup until something is imported')
+check('Start the guided import' in html and 'Files and tabs' in html, 'overview page')
 
-# ---- Ultrasound stock: columns, location values, preview, import ----
+# ---- Ultrasound stock: fields + sample, location values, every row ----
 f = tab(bid, 'Inventory_Ultrasound', 'Location')
-r, html = columns(adm, bid, f)
+r, html = step(adm, bid, f, go='save', confirm=False)
 check('LAB DEMO' in html and 'B1/R2' in html and 'Keep as typed' in html, 'location values listed')
-vals = re.findall(r'<tr><td>([^<]+)</td><td>\d+</td>\s*<td><select name="(val_\d+)">', html)
+vals = re.findall(r'<tr>\s*<td>([^<]+)</td><td>\d+</td>\s*<td><select name="(val_\d+)"', html)
 lab = next(v for raw, v in vals if raw == 'LAB DEMO')
-r, html = columns(adm, bid, f, **{lab: 'A2'})
-check(r.status_code == 302, 'columns saved')
+r, _ = step(adm, bid, f, go='save', confirm=False, **{lab: 'A2'})
+check(r.status_code == 302, 'step saved')
 counts, html = preview(adm, bid, f)
 check(counts.get('new') == 10 and counts.get('skip') == 1, f'stock preview counts {counts}')
-check('Nothing has been saved yet' in html and q1("SELECT COUNT(*) FROM units WHERE import_key IS NOT NULL")[0] == 0, 'preview saves nothing')
-r, fl = run(adm, bid, f)
-check(any('10 saved' in m for m in fl), f'stock import message {fl}')
+check('Nothing has been saved' in html and saved() == before, 'preview saves nothing')
+r, _ = step(adm, bid, f, go='next', confirm=False)
+check(any('samples look right' in m for m in flashes(adm)), 'Next needs the "looks right" tick')
+r, _ = step(adm, bid, f, go='next')
+check(r.status_code == 302 and '/step/' in r.headers['Location'], 'Next goes to the next step')
+
+# ---- Other stock ----
+f = tab(bid, 'Non_Ultrasound', 'Inventory')
+counts, html = preview(adm, bid, f)
+check(counts.get('new') == 6, f'other stock preview {counts}')
+step(adm, bid, f, go='next')
+
+# ---- Cores on shelves (limit) ----
+f = tab(bid, 'Core_Locations')
+step(adm, bid, f, go='save', limit='3')
+counts, html = preview(adm, bid, f)
+check(counts.get('new') == 3 and counts.get('skip') == 4, f'cores on shelves preview (limit 3) {counts}')
+step(adm, bid, f, go='next', limit='3')
+
+# ---- Customers ----
+r, html = customers(adm, bid)
+check('Matches CL-' in html and 'Demo Valley Imaging' in html, 'existing customer matched (any capitals)')
+check(re.search(r'Fakeview Helth Center</b>.*?Do you mean <b>Fakeview Health Center', html, re.S), 'typo: Do you mean …?')
+check(re.search(r'<b>626</b>.*?with a note to check', html, re.S), 'number-only customer flagged')
+check(r.status_code == 302 and saved() == before, 'customers saved as answers only: nobody created yet')
+
+# ---- Customer repairs at vendors ----
+f = tab(bid, 'Outsourced_Customer')
+counts, html = preview(adm, bid, f)
+check(counts.get('new') == 5 and counts.get('archive') == 1, f'repairs preview {counts}')
+step(adm, bid, f, go='next')
+
+# ---- Our items at vendors ----
+f = tab(bid, 'CC_Medical_Outsource')
+counts, html = preview(adm, bid, f)
+check(counts.get('new') == 3 and counts.get('archive') == 1 and counts.get('link') == 1, f'our items at vendors preview {counts}')
+step(adm, bid, f, go='next')
+
+# ---- Loaners ----
+f = tab(bid, 'Loaners', 'Loaners')
+counts, html = preview(adm, bid, f)
+check(counts.get('new') == 3 and counts.get('archive') == 1 and counts.get('problem') == 1, f'loaners preview {counts}')
+check('Rep &#34;Zed&#34; has no account' in html or 'Rep "Zed" has no account' in html, 'rep without an account is pointed out')
+m_ = re.search(r'S/N DMUS0003.*?</tr>', html, re.S)
+check(m_ and 'No stock item' not in m_.group(0), 'loan of a stock item from step 1 is linked before anything is saved')
+step(adm, bid, f, go='next')
+step(adm, bid, tab(bid, 'Loaners', 'Completed'), go='next')
+check(saved() == before, 'every step checked and still nothing saved')
+
+# ---- Review & import ----
+html = page(adm, f'/admin/import/{bid}/review')
+check('Take snapshot and import' in html and 'Not every step is checked' not in html, 'review page ready')
+check(q1('SELECT backup_file FROM import_batches WHERE id=?', bid)[0] is None, 'no snapshot until the import')
+r, fl = run(adm, bid)
+check(r.status_code == 302 and any(m.startswith('Imported:') for m in fl), f'imported {fl}')
 b = q1('SELECT * FROM import_batches WHERE id=?', bid)
-check(b['backup_file'] and b['backup_file'].startswith(f'before-import-{bid}-'), 'backup taken before the first import')
+check(b['backup_file'] and b['backup_file'].startswith(f'before-import-{bid}-'), 'snapshot taken before the import')
 r = adm.get(f'/admin/import/{bid}/backup')
-check(r.status_code == 200 and r.data[:15] == b'SQLite format 3', 'backup downloads')
+check(r.status_code == 200 and r.data[:15] == b'SQLite format 3', 'snapshot downloads')
 bk = Path(tempfile.mkdtemp()) / 'b.db'; bk.write_bytes(r.data)
 bc = sqlite3.connect(bk)
 check(bc.execute('SELECT COUNT(*) FROM users').fetchone()[0] == 0 and bc.execute('SELECT COUNT(*) FROM units WHERE import_key IS NOT NULL').fetchone()[0] == 0,
-      'backup: data from before the import, no accounts')
+      'snapshot: data from before the import, no accounts')
 bc.close()
 u = lambda s: q1("SELECT * FROM units WHERE serial=?", s)
 check(u('DMUS0001')['physical_location'] == 'B1' and u('DMUS0001')['status'] == 'Active' and u('DMUS0001')['cost'] == 2000 and u('DMUS0001')['dom'] == '2016-06', 'shelf row')
@@ -139,47 +207,17 @@ check(u('DMUS0009')['physical_location'] == 'A2', 'mapped location value')
 check(u('DMUS0010')['manufacturer'] == 'SonoSite' and u('DMUS0010')['cost'] == 3142.5, 'SonoSite model, cents kept')
 check(re.match(r'CC-\d{6}-\d{3}', u('DMUS0001')['inventory_code'] or ''), 'imported stock gets CC codes')
 check('Imported from' in page(sa, f"/unit/{u('DMUS0001')['id']}"), 'product history says where it came from')
-check(page(adm, f'/admin/import/{bid}/file/{f["id"]}/preview') and adm.get(f'/admin/import/{bid}/file/{f["id"]}/preview').status_code == 302, 'imported step goes to its results')
-
-# ---- Other stock ----
-f = tab(bid, 'Non_Ultrasound', 'Inventory')
-columns(adm, bid, f)
-counts, html = preview(adm, bid, f)
-check(counts.get('new') == 6, f'other stock preview {counts}')
-run(adm, bid, f)
+check(adm.get(f'/admin/import/{bid}/step/{tab(bid, "Inventory_Ultrasound", "Location")["id"]}').status_code == 302, 'imported upload: steps are closed')
 check(u('DE00000001') and 'PN:M8105A' in (u('DE00000001')['notes'] or ''), 'serial pulled out of PN/SN text')
 check(u('DEFAKE0002') is not None, 'serial pulled out of a GS1 barcode')
 check(u('DMOTH0005')['manufacturer'] == 'BD' and u('DMOTH0005')['dom'] == '2017', 'BD alias, DOM from the notes')
 check(q1("SELECT category FROM products WHERE manufacturer='Stryker'") and q1("SELECT category FROM products WHERE manufacturer='Stryker'")[0] == 'OTH', 'missing models added as Patient monitoring / Other')
 check(u('DMOTH0006')['product_id'] is not None, 'other stock linked to its new product')
-
-# ---- Cores on shelves (limit) ----
-f = tab(bid, 'Core_Locations')
-r, html = columns(adm, bid, f, limit='3')
-counts, html = preview(adm, bid, f)
-check(counts.get('new') == 3 and counts.get('skip') == 4, f'cores on shelves preview (limit 3) {counts}')
-run(adm, bid, f)
 cores = db.execute("SELECT * FROM core_items WHERE import_key LIKE 'cores_shelf|%' ORDER BY id").fetchall()
 check(len(cores) == 3 and cores[0]['location'] == 'F3' and 'BAD' in cores[0]['notes'] and cores[0]['product_raw'] == 'C10-3V COMPACT', 'shelf cores: location, BAD note, clean model')
-
-# ---- Customers ----
-html = page(adm, f'/admin/import/{bid}/customers')
-check('Matches CL-' in html and 'Demo Valley Imaging' in html, 'existing customer matched (any capitals)')
-check(re.search(r'Fakeview Helth Center</b>.*?Do you mean <b>Fakeview Health Center', html, re.S), 'typo: Do you mean …?')
-check(re.search(r'<b>626</b>.*?flagged to check', html, re.S), 'number-only customer flagged')
-r = adm.post(f'/admin/import/{bid}/customers', data=defaults(html), headers=H)
-fl = flashes(adm)
-check(any('created' in m for m in fl), f'customers saved {fl}')
 fake = q1("SELECT id FROM clients WHERE name='Fakeview Health Center'")
 check(fake and not q1("SELECT 1 FROM clients WHERE name='Fakeview Helth Center'"), 'typo merged into one customer')
 check('Check this customer' in (q1("SELECT notes FROM clients WHERE name='626'")['notes'] or ''), '626 created with a check note')
-
-# ---- Customer repairs at vendors ----
-f = tab(bid, 'Outsourced_Customer')
-columns(adm, bid, f)
-counts, html = preview(adm, bid, f)
-check(counts.get('new') == 5 and counts.get('archive') == 1, f'repairs preview {counts}')
-run(adm, bid, f)
 t = lambda s: q1('SELECT * FROM customer_repairs WHERE serial=?', s)
 dv = q1("SELECT id FROM clients WHERE name='Demo Valley Imaging'")[0]
 check(t('DMRP0001')['stage'] == 'At Partner' and t('DMRP0001')['partner'] == 'Gurus' and t('DMRP0001')['partner_po'] == '5941'
@@ -190,13 +228,6 @@ check(t('DMRP0004')['client_id'] == fake[0], 'typo row on the merged customer')
 check(t('DMRP0005')['stage'] == 'Closed' and 'archived' in (q1("SELECT text FROM repair_log WHERE repair_id=? AND kind='stage' ORDER BY id DESC", t('DMRP0005')['id'])[0] or ''), 'stale open repair archived')
 check('PO column: unrepairable' in (t('DMRP0006')['notes'] or ''), 'words in the PO column kept as a note')
 check('Repair partner' in page(ship, f"/repairs/{t('DMRP0001')['id']}"), 'ticket shows the repair partner')
-
-# ---- Our items at vendors ----
-f = tab(bid, 'CC_Medical_Outsource')
-columns(adm, bid, f)
-counts, html = preview(adm, bid, f)
-check(counts.get('new') == 3 and counts.get('archive') == 1 and counts.get('link') == 1, f'our items at vendors preview {counts}')
-run(adm, bid, f)
 k = lambda s: q1('SELECT * FROM core_items WHERE serial=?', s)
 check(k('DMCV0001')['stage'] == 'Archived' and k('DMCV0001')['vendor'] == 'Lenard' and k('DMCV0001')['vendor_rma'] == '850312612', 'closed vendor repair archived as history')
 check(k('DMCV0002')['stage'] == 'At Vendor' and k('DMCV0002')['vendor'] == 'Gurus' and k('DMCV0002')['vendor_po'] == '4592', 'open: At Vendor')
@@ -210,17 +241,6 @@ tech.post(f"/cores/{k('DMCV0002')['id']}/vendor", data={'vendor': 'Gurus', 'vend
 check(k('DMCV0002')['vendor_rma'] == 'RMA-77', 'tech records the vendor RMA')
 tech.post(f"/cores/{k('DMCV0001')['id']}/update", data={'body': 'late'}, headers=H)
 check(any("can't be changed" in m for m in flashes(tech)), 'archived core is closed')
-
-# ---- Loaners ----
-for sheet in ('Loaners', 'Completed'):
-    f = tab(bid, 'Loaners', sheet)
-    columns(adm, bid, f)
-f = tab(bid, 'Loaners', 'Loaners')
-counts, html = preview(adm, bid, f)
-check(counts.get('new') == 3 and counts.get('archive') == 1 and counts.get('problem') == 1, f'loaners preview {counts}')
-check('Rep &#34;Zed&#34; has no account' in html or 'Rep "Zed" has no account' in html, 'rep without an account is pointed out')
-run(adm, bid, f)
-run(adm, bid, tab(bid, 'Loaners', 'Completed'))
 L = lambda s: q1('SELECT * FROM loaners WHERE serial=?', s)
 check(L('DMUS0003')['status'] == 'Open' and L('DMUS0003')['unit_id'] == u('DMUS0003')['id'] and L('DMUS0003')['rep'] == 'sales', 'open loan linked to the stock item, rep matched by name')
 check(L('DMNOUNIT1')['unit_id'] is None and 'Estimate column: yes' in L('DMNOUNIT1')['notes'], 'loan with no stock item, "yes" estimate noted')
@@ -228,36 +248,37 @@ check(L('DMLN0003')['status'] == 'Archived', 'stale open loan archived')
 check(L('DMUS0008')['status'] == 'Returned' and L('DMUS0008')['rep'] == 'Zed', 'returned loan; unknown rep kept as text')
 check(L('DMLN0006') and L('DMLN0006')['status'] == 'Returned' and L('DMLN0006')['customer'] == 'Completed Clinic', 'Completed tab imported')
 check(re.match(r'LN-\d{5}$', L('DMUS0003')['code']), 'loan codes LN-')
-check(q1('SELECT finished_at FROM import_batches WHERE id=?', bid)[0], 'batch finished when every tab is done')
+check(q1('SELECT finished_at FROM import_batches WHERE id=?', bid)[0], 'upload marked imported')
 
 # ---- Import log ----
 html = page(adm, f'/admin/import/{bid}/log')
 check('Import log' in html and 'pill new' in html and 'pill customer' in html, 'import log lists rows and customers')
-check('Import log' in page(adm, '/admin/import') and f'/admin/import/{bid}' in page(adm, '/admin/import'), 'upload listed on the Import data page')
+check(f'/admin/import/{bid}' in page(adm, '/admin/import'), 'upload listed on the Import data page')
+check('imported' in page(adm, f'/admin/import/{bid}') and 'download it' in page(adm, f'/admin/import/{bid}'), 'finished upload: summary and snapshot link')
 
 # ---- Re-import: the app wins, differences logged ----
 uid = u('DMUS0001')['id']
 ship.post(f'/transfer/{uid}', data={'location': 'A3'}, headers=H)
 r, bid2 = upload(adm)
 f = tab(bid2, 'Inventory_Ultrasound', 'Location')
-columns(adm, bid2, f)
 counts, html = preview(adm, bid2, f)
 check(counts.get('exists') == 10 and not counts.get('new'), f're-import: every stock row already here {counts}')
 check('Differs: location: app A3, sheet B1' in html, 'difference shown')
-run(adm, bid2, f)
-check(u('DMUS0001')['physical_location'] == 'A3', 'app value kept')
-check('location: app A3' in page(adm, f'/admin/import/{bid2}/log?action=diff'), 'difference in the import log')
-for part, sheet in (('Non_Ultrasound', 'Inventory'), ('Core_Locations', None)):
-    g = tab(bid2, part, sheet); columns(adm, bid2, g); run(adm, bid2, g)
+check('No changes in this tab' in html, 're-import: the tab is flagged as having no changes')
 html = page(adm, f'/admin/import/{bid2}/customers')
 check('Do you mean <b>' not in html and html.count('Matches CL-') == 7, 're-import: every customer name matches now (decisions remembered)')
-adm.post(f'/admin/import/{bid2}/customers', data=defaults(html), headers=H)
 n_clients = q1('SELECT COUNT(*) FROM clients')[0]
-for part, sheet in (('Outsourced_Customer', None), ('CC_Medical_Outsource', None), ('Loaners', 'Loaners'), ('Loaners', 'Completed')):
-    g = tab(bid2, part, sheet); columns(adm, bid2, g)
-    counts, _ = preview(adm, bid2, g)
-    check(not counts.get('new') and not counts.get('archive'), f're-import {part} {sheet}: nothing new {counts}')
-    run(adm, bid2, g)
+for part, sheet in (('Inventory_Ultrasound', 'Location'), ('Non_Ultrasound', 'Inventory'), ('Core_Locations', None), ('Outsourced_Customer', None),
+                    ('CC_Medical_Outsource', None), ('Loaners', 'Loaners'), ('Loaners', 'Completed')):
+    g_ = tab(bid2, part, sheet)
+    if part in ('Outsourced_Customer', 'CC_Medical_Outsource', 'Loaners'):
+        counts, _ = preview(adm, bid2, g_)
+        check(not counts.get('new') and not counts.get('archive'), f're-import {part} {sheet}: nothing new {counts}')
+    step(adm, bid2, g_, go='save')
+customers(adm, bid2)
+r, fl = run(adm, bid2)
+check(u('DMUS0001')['physical_location'] == 'A3', 'app value kept')
+check('location: app A3' in page(adm, f'/admin/import/{bid2}/log?action=diff'), 'difference in the import log')
 check(q1('SELECT COUNT(*) FROM clients')[0] == n_clients and q1("SELECT COUNT(*) FROM loaners WHERE import_key IS NOT NULL")[0] == 5, 'no duplicates after the second import')
 
 # ---- Loaner pages: loan out, return, customer tab, stock item box, sidebar ----

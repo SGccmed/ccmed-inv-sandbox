@@ -51,7 +51,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `review.py` | The Needs Review rules (v1.24): which stock items need a person to look at them, and why |
 | `errors.py` | What staff see when something goes wrong (v1.24): the /error page, friendly "not found" pages, the Admin error log |
 | `history.py` | The stock item's Product history (newest first) and Send to repair |
-| `importer.py`, `imports.html` | Admin → **Import data** (v1.27): bring the old Excel sheets in, with a preview of every row first, and the import log |
+| `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
 | `costs.py` | Cost adjustments (Admins): corrects a cost or quoted price with a required reason, keeps the history |
 | `cores.py` | Core repairs: ticket updates, statuses, costs, converting to stock |
@@ -106,16 +106,22 @@ Every loan is a record (LN-00001): the customer, the sales rep, the estimate num
 - A customer's page has a **Loaners** tab, and a stock item's page shows its open loan and earlier ones.
 - Loans brought in from the old Loaners sheet keep the sheet's details; a loan that was still open after more than 6 months comes in as **Archived**.
 
-## Import data (since v1.27)
+## Import data (since v1.27; guided import since v1.28)
 
-**Admin → Import data** (Admins and SuperAdmins) brings the old Excel sheets into the app. Nothing is saved until you've checked a sheet and clicked **Import**.
+**Admin → Import data** (Admins and SuperAdmins) is the one place to bring data in: the old **Excel sheets**, or a whole **database file** (.db: a backup from this site, or `demo_inventory.db`). Restore database moved here from Admin Mode in v1.28.
 
-1. **Upload** one sheet or several at once. Each tab is matched to what it holds, from the file name and its columns: ultrasound stock, other (non-ultrasound) stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners. You can change the match, or leave a tab out. Owed cores and returns to vendors aren't imported yet (v1.28); summary tabs (Count, Analysis) are left out.
-2. **Work down the steps.** They go in a set order (stock → cores on shelves → customers → customer repairs at vendors → our items at vendors → loaners) so later sheets can link to what earlier ones brought in. Each step opens once the ones above it are done.
-3. **Columns:** check which sheet column fills each field (a few values from the sheet are shown), and what each value in a location column means (SOLD, LOANER, PENDING, a shelf, or keep as typed). Your choices are remembered for the next import.
-4. **Preview:** every row is marked **New**, **Archive** (closed, or open for more than 6 months), **Link** (added to a record already here), **Already here**, **Problem** or **Skip**, with the reason.
-5. **Customers:** every customer name in the sheets is listed once. The same name written differently is one customer; for a close name the app asks **"Do you mean …?"** (Yes is ticked only for near-identical spellings). A name that's only a number is created and flagged to check. Your answers are remembered, so the next import matches those names straight away.
-6. **Import.** Before the first import of an upload the app keeps a **backup** of the data (download it from the upload's page). If an import goes wrong, restore that backup at Restore database; there's no undo button.
+**Start:** pick Excel sheets or Database file, choose the file(s), and leave **Take a safety snapshot first** ticked. Unticking it asks "Skip the safety snapshot?", and **Yes, skip it** unlocks after 5 seconds (fine for demo data, never for real data). A database restore then works as before: the file is checked and replaces all current data; accounts are kept (when an Admin restores, always).
+
+**Excel sheets: a guided import. Nothing is saved until the last step.**
+
+1. **Overview.** Each tab is matched to what it holds, from the file name and its columns: ultrasound stock, other (non-ultrasound) stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners. Change the match, or leave a tab out. Owed cores and returns to vendors aren't imported yet (v1.29); summary tabs (Count, Analysis) are left out. Tiles show the rows that are **✓ ready**, the **⚑ check** ones (yellow: "Do you mean …?", a missing cost, an old record), the **⚑ problems** (red: left out unless fixed) and tabs with **no changes** (yellow: every row is already in the app; is it the latest file?).
+2. **One step per tab**, in a set order (stock → cores on shelves → customers → repairs at vendors → our items at vendors → loaners) so later sheets link to what earlier ones bring in:
+   - **Issues** at the top, each with its choice: **Import it** or **Leave this row out**. Red problems are left out (fix them in the sheet and upload again, or add them by hand later).
+   - **Fields and a sample:** each sheet column and the field it fills, with the first rows of the sheet underneath, plus what each location value means (SOLD, LOANER, PENDING, a shelf, or keep as typed). Tick **The fields and samples look right** to go on. Column choices are remembered for the next import.
+   - **Every row**, filterable by ✓ / ⚑ / ⚑: New, Archive (closed, or open for more than 6 months), Link (added to a record already here), Already here, Problem or Left out, with the reason.
+3. **Customers:** every customer name in the sheets once. The same name written differently is one customer; for a close name the app asks **"Do you mean …?"** (Yes is ticked only for near-identical spellings). A name that's only a number is created with a note to check. Answers are remembered for the next import.
+4. **All issues:** every ⚑ across all tabs in one list, with the same choices.
+5. **Review & import:** what each tab will add, link, archive or leave out. **Take snapshot and import** takes the snapshot (if it was left on), then imports every tab at once. If anything fails, nothing is saved. The snapshot can be downloaded from the upload's page; to undo an import, restore it under Import data → Database file. There's no undo button.
 
 **Importing again:** the app wins. A row that's already in the app is never changed; where the sheet and the app disagree (a different shelf, say), the difference is listed in the **Import log** (Differences). The manufacturer is worked out from the model when a sheet doesn't have one, serial numbers are pulled out of barcode text, and vendor names spelled different ways become one.
 
@@ -301,7 +307,7 @@ Leave `CCM_DB_PATH` unset on the free plan.
 
 The free plan has no permanent disk. After about 15 idle minutes the site sleeps, and the database is erased on wake-up and on every deploy.
 
-- **Demo data** must be re-uploaded: sign in as SuperAdmin or Admin, go to `/admin/restore` and upload `demo_inventory.db`.
+- **Demo data** must be re-uploaded: sign in as SuperAdmin or Admin, go to **Import data → Database file** and upload `demo_inventory.db`.
 - **Favorites, recent pages and cost adjustments** are in the database too, so they reset with it.
 
 Never enter real customer or inventory data while on the free plan.
@@ -338,7 +344,7 @@ python app.py import "C:\path\to\inventory.xlsx"
 
 ## Backups
 
-A SuperAdmin can download the whole database from **Product Database → Admin Mode → Download database backup**. SuperAdmins and Admins can replace it at `/admin/restore`; when an Admin restores, the site's current user accounts are always kept and any accounts in the file are ignored. The restore page downloads a safety copy of the current data first; that's ticked by default. For demo data you can untick it: a second "Skip the safety copy?" step appears, and its **Yes, skip it** button unlocks after 5 seconds. Without the safety copy you land on Home with a summary of what was restored (for example "69 stock items, 22 repair tickets, 8 cores").
+A SuperAdmin can download the whole database from **Product Database → Admin Mode → Download database backup**. SuperAdmins and Admins replace it under **Import data → Database file** (v1.28; it was `/admin/restore`); when an Admin restores, the site's current user accounts are always kept and any accounts in the file are ignored. A safety snapshot of the current data is downloaded first; that's ticked by default. For demo data you can untick it: a second "Skip the safety snapshot?" step appears, and its **Yes, skip it** button unlocks after 5 seconds. Without the snapshot you land on Home with a summary of what was restored (for example "69 stock items, 22 repair tickets, 8 cores"). Restores are listed with the Excel uploads under Recent imports and restores.
 
 ## Optional settings (environment variables)
 
@@ -359,5 +365,5 @@ The repo is public, so `.gitignore` keeps out the database (`*.db`), the secret 
 Before real data goes in, the site moves to a paid Render plan with a permanent disk. `render.yaml` already describes that setup (Starter plan, 1 GB disk at `/var/data`, database at `/var/data/inventory.db`). At that point:
 
 1. Create the service from **New → Blueprint** using `render.yaml`, or add a disk to the existing service and set `CCM_DB_PATH=/var/data/inventory.db`.
-2. Restore the real data at `/admin/restore`.
+2. Restore the real data under **Import data → Database file**.
 3. Optionally add a custom domain through Cloudflare: a CNAME record pointing to the `onrender.com` address, set to DNS only until Render verifies it.
