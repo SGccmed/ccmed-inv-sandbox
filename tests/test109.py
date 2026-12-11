@@ -91,7 +91,7 @@ check('Serial Number ▼' in b, 'sort arrow')
 st, b = body(sa, '/inventory?view=All&sort=bogus;DROP&dir=x'); check(st == 200, 'bad sort ignored')
 st, b = body(tech, '/inventory?view=All&sort=cost'); check(st == 200, 'tech cost sort ignored')
 st, b = body(sa, '/repairs?queue=open&sort=received&dir=asc'); check(st == 200 and 'Received ▲' in b, 'repairs sort received')
-rows = re.findall(r'<td>([A-Z][a-z]{2} \d{1,2}, 20\d\d)</td>', b)
+rows = re.findall(r'<td data-col="received">([A-Z][a-z]{2} \d{1,2}, 20\d\d)</td>', b)   # v1.34: cells carry data-col
 from datetime import datetime
 ds = [datetime.strptime(x, '%b %d, %Y') for x in rows]; check(ds == sorted(ds) and len(ds) > 3, f'received order {rows[:5]}')
 for k in ['ticket', 'rma', 'client', 'rep', 'equipment', 'serial', 'stage', 'team', 'assigned', 'in_stage', 'total']:

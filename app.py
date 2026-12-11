@@ -417,6 +417,8 @@ import fixes  # v1.32: edit stock items, void / un-void, permanent delete (fixes
 fixes.register_fix_routes(app,conn,BASE)
 import signin  # v1.33: password reset (email or Admin with a typed phrase), two-step sign-in for Admins (signin.py)
 signin.register_signin_routes(app,conn)
+import prefs  # v1.34: per-person stage boxes and columns on the repair lists (prefs.py)
+prefs.register_prefs(app,conn,BASE)
 
 def init_db():
  c=conn()
@@ -426,6 +428,7 @@ def init_db():
  owed.ensure_owed_schema(c)  # v1.31
  fixes.ensure_fix_schema(c)  # v1.32
  signin.ensure_signin_schema(c)  # v1.33
+ prefs.ensure_prefs_schema(c)  # v1.34
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.

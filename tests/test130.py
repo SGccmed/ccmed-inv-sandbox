@@ -69,9 +69,9 @@ check(sales.post(f"/products/{prod['id']}/request-item", data={'note': 'from pro
 
 # ---- One Repairs area ----
 html = page(adm, '/repairs')
-check('class="kindswitch"' in html and '>Customer repairs<span>' in html and 'href="/repairs?type=core"' in html, 'switch on the Customer repairs list')
+check('class="kindswitch"' not in html and '<h1>Customer repairs</h1>' in html, 'Customer repairs list (v1.34: no switch; two sidebar links)')
 html = page(adm, '/repairs?type=core')
-check('<h1>Core repairs</h1>' in html and 'class="on" href="/repairs?type=core"' in html and '/repairs?type=core&stage=' in html, 'Core repairs under /repairs')
+check('<h1>Core repairs</h1>' in html and '/repairs?type=core&stage=' in html, 'Core repairs under /repairs')
 check('href="/repairs/new?kind=core"' in html, 'core list: + New Repair Ticket (core)')
 check(page(adm, '/cores').count('<h1>Core repairs</h1>') == 1, 'old /cores links still work')
 check('<h1>New report</h1>' in page(sales, '/repairs/quote/new'), '+ New Report page title')

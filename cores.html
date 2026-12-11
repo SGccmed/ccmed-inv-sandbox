@@ -316,10 +316,6 @@
         color: #a3b0bc
       }
       /* v1.30: Customer repairs | Core repairs switch (same as repairs.html) */
-      .kindswitch { display: flex; gap: 6px; margin: 0 0 14px; flex-wrap: wrap; }
-      .kindswitch a { padding: 8px 14px; border-radius: 999px; border: 1px solid #c9d6e3; background: #fff; color: #23384c; text-decoration: none; font-weight: 600; }
-      .kindswitch a.on { background: #0b5394; border-color: #0b5394; color: #fff; }
-      .kindswitch a span { margin-left: 6px; font-weight: 400; opacity: .8; }
       .tabs {
         display: flex;
         gap: 6px;
@@ -613,11 +609,6 @@
           {#  LIST OF CORES                                                       #}
           {# ================================================================== #}
           {% if not detail %}
-            {% set kn = sidebar_counts() %}
-            <div class="kindswitch">
-              <a href="/repairs">Customer repairs<span>{{ kn.repairs }}</span></a>
-              <a class="on" href="/repairs?type=core">Core repairs<span>{{ kn.cores }}</span></a>
-            </div>
             <div class="head">
               <div>
                 <h1>Core repairs</h1>
@@ -627,8 +618,11 @@
                 <a class="btn" href="/repairs/new?kind=core">+ New Repair Ticket</a>
               {% endif %}
             </div>
+            {# v1.34: each person picks which stage boxes and columns show (prefs.py) #}
+            {{ customize_box('cores', stages) }}
+            {{ page_prefs_style('cores') }}
             <div class="stagecards">
-              {% for s in stages %}
+              {% for s in stages if stage_shown('cores', s) %}
                 <a href="/repairs?type=core&stage={{s|urlencode}}" class="{% if stage==s %}on{% endif %}">
                   <span>{{s}}</span>
                   <strong>{{counts.get(s,0)}}</strong>
@@ -643,36 +637,36 @@
                   {% if stage %}<a href="/repairs?type=core">open only</a>{% else %}<a href="/repairs?type=core&stage=all">include converted</a>{% endif %}</span>
               </h2>
               <div class="tablewrap">
-                <table>
+                <table class="qtable">
                   <thead>
                     <tr>
-                      <th>{{ sort_header('core', 'Core', 'in_status') }}</th>
-                      <th>{{ sort_header('product', 'Product', 'in_status') }}</th>
-                      <th>{{ sort_header('serial', 'Serial', 'in_status') }}</th>
-                      <th>{{ sort_header('location', 'Location', 'in_status') }}</th>
-                      <th>{{ sort_header('status', 'Status', 'in_status') }}</th>
-                      <th>{{ sort_header('in_status', 'In status', 'in_status') }}</th>
-                      <th>{{ sort_header('last', 'Last update', 'in_status') }}</th>
-                      <th>{{ sort_header('hours', 'Hours', 'in_status') }}</th>
-                      {% if can('view_cost') %}<th>{{ sort_header('cost', 'Total cost', 'in_status') }}</th>{% endif %}
+                      <th data-col="core">{{ sort_header('core', 'Core', 'in_status') }}</th>
+                      <th data-col="product">{{ sort_header('product', 'Product', 'in_status') }}</th>
+                      <th data-col="serial">{{ sort_header('serial', 'Serial', 'in_status') }}</th>
+                      <th data-col="location">{{ sort_header('location', 'Location', 'in_status') }}</th>
+                      <th data-col="status">{{ sort_header('status', 'Status', 'in_status') }}</th>
+                      <th data-col="in_status">{{ sort_header('in_status', 'In status', 'in_status') }}</th>
+                      <th data-col="last">{{ sort_header('last', 'Last update', 'in_status') }}</th>
+                      <th data-col="hours">{{ sort_header('hours', 'Hours', 'in_status') }}</th>
+                      {% if can('view_cost') %}<th data-col="cost">{{ sort_header('cost', 'Total cost', 'in_status') }}</th>{% endif %}
                     </tr>
                   </thead>
                   <tbody>
                     {% for r in rows %}
                       <tr>
-                        <td><a href="/cores/{{r.id}}"><strong>{{r.inventory_code}}</strong></a></td>
-                        <td>{{r.product_raw}}</td>
-                        <td>{% if r.serial %}<span data-copy>{{r.serial}}</span>{% endif %}</td>
-                        <td>{{r.location or ''}}</td>
-                        <td><span class="pill">{{r.stage}}</span></td>
-                        <td>
+                        <td data-col="core"><a href="/cores/{{r.id}}"><strong>{{r.inventory_code}}</strong></a></td>
+                        <td data-col="product">{{r.product_raw}}</td>
+                        <td data-col="serial">{% if r.serial %}<span data-copy>{{r.serial}}</span>{% endif %}</td>
+                        <td data-col="location">{{r.location or ''}}</td>
+                        <td data-col="status"><span class="pill">{{r.stage}}</span></td>
+                        <td data-col="in_status">
                           {% if r.age=='closed' %}<span class="pill closed">Done</span>
                           {% elif r.age=='hold' %}<span class="pill hold">On hold · {{r.stage_days}} d</span>
                           {% else %}<span class="pill {{r.age}}">{{r.stage_days}} d</span>{% endif %}
                         </td>
-                        <td>{{r.last_update|day if r.last_update else '—'}}</td>
-                        <td>{{'%.2f'|format(r.total_hours) if r.total_hours else '—'}}</td>
-                        {% if can('view_cost') %}<td>${{'{:,.2f}'.format(r.original_cost + r.repair_cost)}}</td>{% endif %}
+                        <td data-col="last">{{r.last_update|day if r.last_update else '—'}}</td>
+                        <td data-col="hours">{{'%.2f'|format(r.total_hours) if r.total_hours else '—'}}</td>
+                        {% if can('view_cost') %}<td data-col="cost">${{'{:,.2f}'.format(r.original_cost + r.repair_cost)}}</td>{% endif %}
                       </tr>
                     {% else %}
                       <tr><td colspan="9">No cores here.</td></tr>

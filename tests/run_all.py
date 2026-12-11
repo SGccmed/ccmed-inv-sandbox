@@ -47,6 +47,7 @@ SUITES = [
     ('test131.py', 'v1.31 owed cores with staff reminder emails, cores owed to vendors, returns to vendors', []),
     ('test132.py', 'v1.32 fixing mistakes: edit stock items (Shipping typed fields, Admin list fields), void / un-void, SuperAdmin delete', []),
     ('test133.py', 'v1.33 two-step sign-in for Admins (emailed code), password reset by email, Admin reset with a typed phrase', []),
+    ('test134.py', 'v1.34 Customer Repairs and Core Repairs split again; Customize stage boxes and columns per person', []),
     ('test124.py', 'v1.24 crash test: error page, unknown stages, Needs review rules, every page and form with junk', []),
 ]
 

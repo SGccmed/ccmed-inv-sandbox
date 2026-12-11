@@ -12,7 +12,7 @@ The **home page** (click **CC Medical** at the top left of any page) has a big s
 
 - **Home** (house)
 - **Inventory** (box): **+ New Inventory** (receiving; Admins and Shipping), then Inventory, which opens Active stock, with a drop-down to switch to Sold or All. **Loaners**, **Rental**, **Pending** and **Needs Review** show how many items each holds; Pending turns yellow and Needs Review red when they have any.
-- **Repairs** (wrench): **+ New Report** (v1.25 as + New repair quote; Admins, Sales, Technicians), **+ New Repair Ticket** (v1.30) and **Repairs**, one page with **Customer repairs | Core repairs** at the top; its count is open tickets plus open cores.
+- **Repairs** (wrench): **+ New Report** (v1.25 as + New repair quote; Admins, Sales, Technicians), **+ New Repair Ticket** (v1.30), **Customer Repairs** (count: open tickets) and **Core Repairs** (count: open cores). v1.30 joined the two lists into one Repairs page; v1.34 splits them again.
 - **Reference** (file cabinet): Customers, Product Database.
 - **Shipping** (truck): the **Shipping queue**: repairs ready to ship (with a count), repairs returning from a partner (Inbound), items out on loan or rental, and placeholders for stock orders and expected arrivals until the Shipping rework. **Owed cores** and **Vendor returns** (v1.31; not technicians): the count on Owed cores is open ones, red when any is past due.
 - **Admin** (gear, Admins only): Users, Admin Mode, Error log (v1.24), Email (v1.29), Import data (v1.27).
@@ -54,6 +54,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `mail.py` | **Email** (v1.29): sending through Microsoft 365, Admin → Email (settings check, test email, sending log), stock request emails |
 | `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
+| `prefs.py`, `prefs.html` | **Customize** on the repair lists (v1.34): each person's stage boxes and columns, saved on their account |
 | `signin.py` | **Sign-in security** (v1.33): two-step sign-in for Admins and SuperAdmins (code by email), password reset by email, Admin password reset with a typed confirmation phrase |
 | `fixes.py`, `fixes.html` | **Fixing mistakes** (v1.32): edit a stock item after receiving, void / un-void records, permanent delete, Voided records page |
 | `owed.py`, `owed.html` | **Owed cores** and **Vendor returns** (v1.31): owed core records with staff reminder emails, cores owed to vendors, returns to vendors for credit |
@@ -232,7 +233,8 @@ One form for both kinds of repair; pick **Customer repair** or **Core repair** a
 - **Customer repair:** the customer's unit (customer, RMA, equipment, received date, tech, intake notes), as before. Every role can open one.
 - **Core repair, one of our stock items** (Admin, Sales, Shipping): type a serial, CC- code or model and pick the item; the product, make and serial come from its record. Say what's wrong. It's the same as **Send to repair** on the item's page: a core ticket linked to the item, the item moves to the Repair location, and its repair costs are added when it's returned to stock. Sold items aren't offered, and an item already in repair is greyed out.
 - **Core repair, a new core** (Admin, Shipping: the people who receive): a unit bought broken that isn't in stock yet: manufacturer, model, serial, location, purchase cost, notes. It starts in Needs Repair, like a CR row on + New Inventory.
-- **Repairs** (sidebar) opens Customer repairs; **Core repairs** is the switch at the top (`/repairs?type=core`). Old `/cores` links still work.
+- **Customer Repairs** and **Core Repairs** are separate sidebar links again (v1.34); core repairs are at `/repairs?type=core`, and old `/cores` links still work.
+- **Customize** (v1.34, both lists): tick which stage boxes and which columns show, then **Save layout**; **Show everything** puts it back. It's saved on your account, so it follows you to any computer (on the free plan it resets when the data is wiped). The first column (the ticket or core code) always shows.
 
 ## Core repairs
 

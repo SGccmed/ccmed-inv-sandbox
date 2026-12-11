@@ -321,10 +321,6 @@
         color: #a3b0bc
       }
       /* v1.30: Customer repairs | Core repairs switch, and the kind choice on + New Repair Ticket */
-      .kindswitch { display: flex; gap: 6px; margin: 0 0 14px; flex-wrap: wrap; }
-      .kindswitch a { padding: 8px 14px; border-radius: 999px; border: 1px solid #c9d6e3; background: #fff; color: #23384c; text-decoration: none; font-weight: 600; }
-      .kindswitch a.on { background: #0b5394; border-color: #0b5394; color: #fff; }
-      .kindswitch a span { margin-left: 6px; font-weight: 400; opacity: .8; }
       .kindpick { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
       .kindpick label { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 12px 38px; border: 1px solid #c9d6e3; border-radius: 10px; cursor: pointer; position: relative; font-weight: 400; }
       .kindpick label input { position: absolute; left: 14px; top: 15px; margin: 0; width: auto; height: auto; padding: 0; }
@@ -605,11 +601,6 @@
           {#  QUEUE: the list of tickets                                           #}
           {# ================================================================== #}
           {% if mode=='list' %}
-            {% set kn = sidebar_counts() %}
-            <div class="kindswitch">
-              <a class="on" href="/repairs">Customer repairs<span>{{ kn.repairs }}</span></a>
-              <a href="/repairs?type=core">Core repairs<span>{{ kn.cores }}</span></a>
-            </div>
             <div class="head">
               <div>
                 <h1>Customer repairs</h1>
@@ -633,8 +624,11 @@
               My tickets = repairs assigned to you, plus repairs for customers you own as sales rep.
             </p>
 
+            {# v1.34: each person picks which stage boxes and columns show (prefs.py) #}
+            {{ customize_box('repairs', open_stages) }}
+            {{ page_prefs_style('repairs') }}
             <div class="stagecards">
-              {% for s in open_stages %}
+              {% for s in open_stages if stage_shown('repairs', s) %}
                 <a href="/repairs?stage={{s|urlencode}}" class="team-{{(stages[s].team or '')|replace(' ','-')}} {% if stage==s %}on{% endif %}">
                   <span>{{s}}</span>
                   <strong>{{counts.get(s,0)}}</strong>
@@ -691,43 +685,43 @@
                 <span class="muted">· {{rows|length}} shown · click a column to sort</span>
               </h2>
               <div class="tablewrap">
-                <table>
+                <table class="qtable">
                   <thead>
                     <tr>
-                      <th>{{ sort_header('ticket', 'Ticket', 'in_stage') }}</th>
-                      <th>{{ sort_header('rma', 'RMA', 'in_stage') }}</th>
-                      <th>{{ sort_header('client', 'Customer', 'in_stage') }}</th>
-                      <th>{{ sort_header('rep', 'Sales rep', 'in_stage') }}</th>
-                      <th>{{ sort_header('equipment', 'Equipment', 'in_stage') }}</th>
-                      <th>{{ sort_header('serial', 'Serial', 'in_stage') }}</th>
-                      <th>{{ sort_header('stage', 'Stage', 'in_stage') }}</th>
-                      <th>{{ sort_header('team', 'Whose turn', 'in_stage') }}</th>
-                      <th>{{ sort_header('assigned', 'Assigned', 'in_stage') }}</th>
-                      <th>{{ sort_header('received', 'Received', 'in_stage') }}</th>
-                      <th>{{ sort_header('in_stage', 'In stage', 'in_stage') }}</th>
-                      <th>{{ sort_header('total', 'Total', 'in_stage') }}</th>
+                      <th data-col="ticket">{{ sort_header('ticket', 'Ticket', 'in_stage') }}</th>
+                      <th data-col="rma">{{ sort_header('rma', 'RMA', 'in_stage') }}</th>
+                      <th data-col="client">{{ sort_header('client', 'Customer', 'in_stage') }}</th>
+                      <th data-col="rep">{{ sort_header('rep', 'Sales rep', 'in_stage') }}</th>
+                      <th data-col="equipment">{{ sort_header('equipment', 'Equipment', 'in_stage') }}</th>
+                      <th data-col="serial">{{ sort_header('serial', 'Serial', 'in_stage') }}</th>
+                      <th data-col="stage">{{ sort_header('stage', 'Stage', 'in_stage') }}</th>
+                      <th data-col="team">{{ sort_header('team', 'Whose turn', 'in_stage') }}</th>
+                      <th data-col="assigned">{{ sort_header('assigned', 'Assigned', 'in_stage') }}</th>
+                      <th data-col="received">{{ sort_header('received', 'Received', 'in_stage') }}</th>
+                      <th data-col="in_stage">{{ sort_header('in_stage', 'In stage', 'in_stage') }}</th>
+                      <th data-col="total">{{ sort_header('total', 'Total', 'in_stage') }}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {% for r in rows %}
                       <tr>
-                        <td><a href="/repairs/{{r.id}}"><strong>{{r.inventory_code or 'Legacy #' ~ r.id}}</strong></a></td>
-                        <td><span data-copy>{{r.rma}}</span></td>
-                        <td>
+                        <td data-col="ticket"><a href="/repairs/{{r.id}}"><strong>{{r.inventory_code or 'Legacy #' ~ r.id}}</strong></a></td>
+                        <td data-col="rma"><span data-copy>{{r.rma}}</span></td>
+                        <td data-col="client">
                           {% if r.client_id and can('client_view') %}
                             <a href="/clients/{{r.client_id}}">{{r.customer}}</a>
                           {% else %}
                             {{r.customer}}
                           {% endif %}
                         </td>
-                        <td>{{r.account_owner or ''}}</td>
-                        <td>{{r.manufacturer or ''}} {{r.model or ''}}</td>
-                        <td>{% if r.serial %}<span data-copy>{{r.serial}}</span>{% endif %}</td>
-                        <td><span class="pill">{{r.stage}}</span>{% if r.warranty %} <span class="pill">Warranty</span>{% endif %}{% if r.report_status %} <span class="pill" title="Eval report">Report {{ r.report_status|lower }}</span>{% endif %}</td>
-                        <td>{{r.turn}}</td>
-                        <td>{{r.assigned_name or '—'}}</td>
-                        <td>{{r.received_date|day}}</td>
-                        <td>
+                        <td data-col="rep">{{r.account_owner or ''}}</td>
+                        <td data-col="equipment">{{r.manufacturer or ''}} {{r.model or ''}}</td>
+                        <td data-col="serial">{% if r.serial %}<span data-copy>{{r.serial}}</span>{% endif %}</td>
+                        <td data-col="stage"><span class="pill">{{r.stage}}</span>{% if r.warranty %} <span class="pill">Warranty</span>{% endif %}{% if r.report_status %} <span class="pill" title="Eval report">Report {{ r.report_status|lower }}</span>{% endif %}</td>
+                        <td data-col="team">{{r.turn}}</td>
+                        <td data-col="assigned">{{r.assigned_name or '—'}}</td>
+                        <td data-col="received">{{r.received_date|day}}</td>
+                        <td data-col="in_stage">
                           {% if r.age=='closed' %}
                             <span class="pill closed">{{r.resolution or 'Closed'}}</span>
                           {% elif r.age=='hold' %}
@@ -736,7 +730,7 @@
                             <span class="pill {{r.age}}">{{r.stage_days}} d</span>
                           {% endif %}
                         </td>
-                        <td>{{r.total_days}} d</td>
+                        <td data-col="total">{{r.total_days}} d</td>
                       </tr>
                     {% else %}
                       <tr>

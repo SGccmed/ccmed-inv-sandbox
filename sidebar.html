@@ -502,8 +502,10 @@
         {% if can('rma_create') %}
           <a class="ccm-link {% if sb_path == '/repairs/new' %}on{% endif %}" href="/repairs/new"><span>+ New Repair Ticket</span></a>
         {% endif %}
-        {# v1.30: one Repairs page with Customer repairs | Core repairs; the count is both #}
-        <a class="ccm-link {% if (sb_path.startswith('/repairs') and sb_path not in ('/repairs/quote/new', '/repairs/new')) or sb_path.startswith('/cores') %}on{% endif %}" href="/repairs"><span>Repairs</span><span class="ccm-count" title="Open repair tickets and core repairs">{{ sb_n.repairs + sb_n.cores }}</span></a>
+        {# v1.34: Customer Repairs and Core Repairs are separate again (v1.30 had one Repairs link) #}
+        {% set sb_core_list = sb_path.startswith('/cores') or (sb_path == '/repairs' and request.args.get('type') == 'core') %}
+        <a class="ccm-link {% if sb_path.startswith('/repairs') and sb_path not in ('/repairs/quote/new', '/repairs/new') and not sb_core_list %}on{% endif %}" href="/repairs"><span>Customer Repairs</span><span class="ccm-count" title="Open repair tickets">{{ sb_n.repairs }}</span></a>
+        <a class="ccm-link {% if sb_core_list %}on{% endif %}" href="/repairs?type=core"><span>Core Repairs</span><span class="ccm-count" title="Open core repairs">{{ sb_n.cores }}</span></a>
       </div>
     </div>
 

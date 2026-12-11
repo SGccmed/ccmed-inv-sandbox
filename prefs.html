@@ -1,0 +1,76 @@
+<style>
+  details.qcustom {
+    margin: 0 0 12px;
+  }
+  details.qcustom > summary {
+    cursor: pointer;
+    display: inline-block;
+    padding: 6px 12px;
+    border: 1px solid #c9d6e3;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #23384c;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .qcustom-body {
+    margin-top: 8px;
+    padding: 12px 14px;
+    border: 1px solid #d8e3ec;
+    border-radius: 10px;
+    background: #ffffff;
+  }
+  .qcustom-body h3 {
+    margin: 0 0 6px;
+    font-size: 14px;
+  }
+  .qcustom-opts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-bottom: 12px;
+  }
+  .qcustom-opts label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 400;
+    margin: 0;
+    white-space: nowrap;
+  }
+  .qcustom-opts input {
+    width: auto;
+    margin: 0;
+  }
+  .qcustom-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+</style>
+<details class="qcustom">
+  <summary>Customize</summary>
+  <div class="qcustom-body">
+    <form method="post" action="/prefs/{{ page }}">
+      <input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
+      <h3>Stage boxes</h3>
+      <div class="qcustom-opts">
+        {% for s in stages %}
+          <input type="hidden" name="all_stage" value="{{ s }}">
+          <label><input type="checkbox" name="stage" value="{{ s }}" {% if s not in hide_stages %}checked{% endif %}> {{ s }}</label>
+        {% endfor %}
+      </div>
+      <h3>Columns</h3>
+      <div class="qcustom-opts">
+        {% for k, lbl in cols %}
+          <label><input type="checkbox" name="col" value="{{ k }}" {% if k not in hide_cols %}checked{% endif %}> {{ lbl }}</label>
+        {% endfor %}
+      </div>
+      <p class="muted" style="margin:0 0 10px">Saved on your account, for {{ label|lower }} only. The first column always shows.</p>
+      <div class="qcustom-actions">
+        <button>Save layout</button>
+        <button class="secondary" name="reset" value="1">Show everything</button>
+      </div>
+    </form>
+  </div>
+</details>
