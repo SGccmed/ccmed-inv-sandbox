@@ -41,22 +41,22 @@ PAGES = {  # path: the item that should be highlighted (None = nothing)
     '/': 'Home', '/inventory': 'Inventory', '/inventory?view=Sold%20archive': 'Inventory', '/inventory?view=All': 'Inventory',
     f'/unit/{uid}': 'Inventory', '/inventory?view=On%20loan': 'Loaners', '/inventory?view=Rental': 'Rental',
     '/inventory?view=Pending%20review': 'Pending', '/inventory?view=Needs%20review': 'Needs Review', '/inventory/new': '+ New Inventory',
-    '/repairs': 'Customer Repairs (RP)', f'/repairs/{rid}': 'Customer Repairs (RP)', '/repairs/new': 'Customer Repairs (RP)',
-    '/cores': 'Core Repairs (CR)', f'/cores/{cid}': 'Core Repairs (CR)', '/clients': 'Customers', '/clients/1': 'Customers',
+    '/repairs': 'Repairs', f'/repairs/{rid}': 'Repairs', '/repairs/new': '+ New Repair Ticket',   # v1.30: one Repairs page
+    '/cores': 'Repairs', f'/cores/{cid}': 'Repairs', '/clients': 'Customers', '/clients/1': 'Customers',
     '/clients/new': 'Customers', '/products': 'Product Database', '/products/1': 'Product Database', '/products/request': 'Product Database',
     '/products/admin': 'Admin Mode', '/search?q=demo&all=1': None, '/users': 'Users', '/account/password': None,
-    '/shipping': 'Shipping queue', '/admin/errors': 'Error log', '/repairs/quote/new': '+ New repair quote',   # v1.25
+    '/shipping': 'Shipping queue', '/admin/errors': 'Error log', '/repairs/quote/new': '+ New Report',   # v1.25; renamed v1.30
     '/loaners': 'Loaners', '/admin/import': 'Import data',   # v1.27
     '/admin/email': 'Email',   # v1.29
 }
-EXPECT = {   # v1.25: + New repair quote in Repairs (not Shipping). v1.19: + New Inventory is back at the top of the Inventory group; Shipping group = Shipping queue
-    'sgascoine': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New repair quote', 'Customer Repairs (RP)',
-                  'Core Repairs (CR)', 'Customers', 'Product Database', 'Shipping queue', 'Users', 'Admin Mode', 'Error log', 'Email', 'Import data'],   # v1.24: Error log; v1.29: Email; v1.27: Import data
-    'sales': ['Home', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New repair quote', 'Customer Repairs (RP)', 'Core Repairs (CR)',
+EXPECT = {   # v1.30: + New Report, + New Repair Ticket, one Repairs link. v1.25: + New repair quote in Repairs (not Shipping). v1.19: + New Inventory is back at the top of the Inventory group; Shipping group = Shipping queue
+    'sgascoine': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New Report', '+ New Repair Ticket',
+                  'Repairs', 'Customers', 'Product Database', 'Shipping queue', 'Users', 'Admin Mode', 'Error log', 'Email', 'Import data'],   # v1.24: Error log; v1.29: Email; v1.27: Import data
+    'sales': ['Home', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New Report', '+ New Repair Ticket', 'Repairs',
               'Customers', 'Product Database', 'Shipping queue'],
-    'shipping': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', 'Customer Repairs (RP)',
-                 'Core Repairs (CR)', 'Customers', 'Product Database', 'Shipping queue'],
-    'repair': ['Home', 'Inventory', 'Pending', 'Needs Review', '+ New repair quote', 'Customer Repairs (RP)', 'Core Repairs (CR)', 'Product Database'],
+    'shipping': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New Repair Ticket',
+                 'Repairs', 'Customers', 'Product Database', 'Shipping queue'],
+    'repair': ['Home', 'Inventory', 'Pending', 'Needs Review', '+ New Report', '+ New Repair Ticket', 'Repairs', 'Product Database'],
 }
 EXPECT['admin2'] = EXPECT['sgascoine']
 for who, cl in roles.items():
@@ -91,8 +91,7 @@ check(count_for('Rental') == ('', n.get('Rental', 0)), f"rental count {count_for
 check(count_for('Pending') == ('yellow', n['Pending review']) and n['Pending review'] > 0, f"pending {count_for('Pending')}")
 need = db.execute('SELECT COUNT(*) FROM units WHERE ' + __import__('review').NEEDS_REVIEW_SQL).fetchone()[0]   # v1.24: status or review rules
 check(count_for('Needs Review') == ('red', need) and need >= n['Needs review'] > 0, f"needs review {count_for('Needs Review')} vs {need}")
-check(count_for('Customer Repairs (RP)') == ('', open_rp), f"repairs count {count_for('Customer Repairs (RP)')}")
-check(count_for('Core Repairs (CR)') == ('', open_cr), f"cores count {count_for('Core Repairs (CR)')}")
+check(count_for('Repairs') == ('', open_rp + open_cr), f"repairs count = open tickets + open cores (v1.30) {count_for('Repairs')}")
 check(not re.search(r'>Inventory</span></a>\s*<span class="ccm-count', side) and '>Product Database</span></a>' in side, 'no count on Inventory/Product Database')
 db.execute("UPDATE units SET status='Active' WHERE status='Pending review'"); db.commit()
 side = re.search(r'<nav class="ccm-nav">(.*?)</nav>', roles['sgascoine'].get('/').get_data(as_text=True), re.S).group(1)

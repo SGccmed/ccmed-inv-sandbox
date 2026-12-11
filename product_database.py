@@ -112,7 +112,7 @@ def register_product_routes(app,conn,base):
  GROUPS=[('available','Available'),('out','On loan / rental'),('sold','Sold')]
  GROUP_STATUS={'available':('Active',),'out':('On loan','Rental'),'sold':('Sold archive',)}
  def page(**ctx):
-  ctx.setdefault('rb',{})
+  ctx.setdefault('rb',{});ctx.setdefault('lr',{})
   return render_template_string(PAGE,categories=CATEGORIES,**ctx)
  def user_names(c):
   return {r['username']:(r['full_name'] or r['username']) for r in c.execute('SELECT username,full_name FROM users')}
@@ -143,7 +143,7 @@ def register_product_routes(app,conn,base):
   closed_requests=requests_query(c,'Closed',limit=50) if show_closed else []
   names=user_names(c);c.close()
   return page(mode='list',rows=rows,q=q,category=category,mfr=mfr,instock=instock,open_requests=open_requests,
-              closed_requests=closed_requests,show_closed=show_closed,names=names)
+              closed_requests=closed_requests,show_closed=show_closed,names=names,lr=session.pop('list_request_form',None) or {})
  def product_context(c,pid):
   p=c.execute('SELECT * FROM products WHERE id=?',(pid,)).fetchone()
   if not p:return None
@@ -183,28 +183,47 @@ def register_product_routes(app,conn,base):
   ctx['sysopts']=c.execute("SELECT id,display_name FROM products WHERE category='SYS' ORDER BY display_name").fetchall();c.close()
   return page(mode='edit',**ctx)
  # ---------- Stock requests: "Request this item" on a product, ticked off on the Product Database page ----------
+ # v1.30: a request is always for one unit (no quantity); anyone can request, Admins get the email (mail.py).
+ def save_request(c,pid,client,note):
+  c.execute("INSERT INTO stock_requests(product_id,quantity,client_id,customer_name,note,requested_by,created_at,status) VALUES (?,1,?,?,?,?,?,'Open')",
+            (pid,client['id'] if client else None,client['name'] if client else None,clean(note)[:500],g.user['username'],now_iso()))
+  rid=c.execute('SELECT last_insert_rowid()').fetchone()[0];c.commit()
+  mail.stock_request_new(conn,rid,request.host_url,g.user['username'])  # v1.29: email (in the background)
  @app.post('/products/<int:pid>/request-item')
  def request_item(pid):
   if not can('stock_request'):return 'Not allowed',403
   f=request.form;c=conn();setup(c)
   if not c.execute('SELECT 1 FROM products WHERE id=?',(pid,)).fetchone():c.close();return 'Product not found',404
-  try:qty=int(f.get('quantity') or 1)
-  except ValueError:qty=0
   def send_back(message):
    # v1.14: the request form opens again with what was typed (see detail() and products.html).
-   c.close();flash(message);session['request_form']={k:clean(f.get(k))[:500] for k in ('quantity','customer','note')}
+   c.close();flash(message);session['request_form']={k:clean(f.get(k))[:500] for k in ('customer','note')}
    return redirect(f'/products/{pid}#request')
-  if not 1<=qty<=999:return send_back('Enter a quantity from 1 to 999.')
   client=None
   if clean(f.get('customer')):
    client=resolve_client(c,f.get('customer'))
    if client is None:return send_back('Pick the customer from the list, or leave it blank.')
-  c.execute("INSERT INTO stock_requests(product_id,quantity,client_id,customer_name,note,requested_by,created_at,status) VALUES (?,?,?,?,?,?,?,'Open')",
-            (pid,qty,client['id'] if client else None,client['name'] if client else None,clean(f.get('note'))[:500],g.user['username'],now_iso()))
-  rid=c.execute('SELECT last_insert_rowid()').fetchone()[0];c.commit();c.close()
-  mail.stock_request_new(conn,rid,request.host_url,g.user['username'])  # v1.29: email Sales and Admins (in the background)
+  save_request(c,pid,client,f.get('note'));c.close()
   flash('Request sent. It is listed on the Product Database page until it is ticked off.')
   return redirect(f'/products/{pid}')
+ @app.post('/products/request-item')
+ def request_item_any():
+  # v1.30: the Request box on the main Product Database page: pick the product from the catalog, optional note.
+  if not can('stock_request'):return 'Not allowed',403
+  f=request.form;c=conn();setup(c)
+  p=None
+  if (f.get('product_id') or '').isdigit():
+   p=c.execute('SELECT id,display_name,model FROM products WHERE id=? AND active=1',(int(f.get('product_id')),)).fetchone()
+  typed=clean(f.get('product'))
+  if p and typed and key(typed) not in (key(p['display_name']),key(p['model'])):p=None   # changed after picking
+  if not p and typed:
+   p=c.execute('SELECT id,display_name,model FROM products WHERE active=1 AND (UPPER(display_name)=? OR UPPER(model)=?) ORDER BY id LIMIT 1',(key(typed),key(typed))).fetchone()
+  if not p:
+   c.close();flash('Pick the product from the list. If it isn\'t in the Product Database yet, use Suggest a new product.')
+   session['list_request_form']={'product':typed[:200],'note':clean(f.get('note'))[:500]}
+   return redirect('/products#new-request')
+  save_request(c,p['id'],None,f.get('note'));c.close()
+  flash(f"Request sent for {p['display_name']}. It is listed below until it is ticked off.")
+  return redirect('/products#requests')
  @app.post('/products/requests/<int:rid>/close')
  def request_close(rid):
   c=conn();setup(c)

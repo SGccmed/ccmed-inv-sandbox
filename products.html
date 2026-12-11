@@ -274,6 +274,32 @@
           </div>
         </div>
 
+        {% if can('stock_request') %}
+          <div class="panel" id="new-request">
+            <h2>Request a product</h2>
+            <p class="muted" style="margin-top:0">Asks for one unit. Admins get an email, and the request is listed below until it's ticked off.</p>
+            <form method="post" action="/products/request-item">
+              <div class="row">
+                <div style="flex:1;min-width:260px">
+                  <label>Product</label>
+                  <input name="product" value="{{ lr.product or '' }}" required data-combo="dl-products" autocomplete="off" placeholder="Start typing a model, e.g. C1-6-D" style="width:100%">
+                  <input type="hidden" name="product_id" value="">
+                </div>
+                <div style="flex:1;min-width:260px">
+                  <label>Note (optional)</label>
+                  <input name="note" maxlength="500" value="{{ lr.note or '' }}" placeholder="e.g. for a customer demo, any condition is fine" style="width:100%">
+                </div>
+                <div><button>Send request</button></div>
+              </div>
+            </form>
+            <datalist id="dl-products">
+              {% for o in product_options() %}
+                <option value="{{ o.model }}" data-id="{{ o.id }}" data-name="{{ o.display_name }}" data-mfr="{{ o.manufacturer or '' }}" data-type="{{ o.type }}">
+              {% endfor %}
+            </datalist>
+          </div>
+        {% endif %}
+
         <div class="panel" id="requests">
           <h2>
             Open requests <span class="muted">· {{ open_requests|length }}</span>
@@ -285,7 +311,6 @@
               <table>
                 <tr>
                   <th>Product</th>
-                  <th class="num">Qty</th>
                   <th>For customer</th>
                   <th>Requested by</th>
                   <th>When</th>
@@ -296,7 +321,6 @@
                   <tr>
                     <td><a href="/products/{{ r.product_id }}"><strong>{{ r.display_name }}</strong></a>
                       <div class="muted">{{ r.manufacturer or '' }} · {{ categories.get(r.category, r.category) }} · {{ r.available }} available</div></td>
-                    <td class="num">{{ r.quantity }}</td>
                     <td>{% if r.customer_name %}{% if can('client_view') %}<a href="/clients/{{ r.client_id }}">{{ r.customer_name }}</a>{% else %}{{ r.customer_name }}{% endif %}{% else %}—{% endif %}</td>
                     <td>{{ names.get(r.requested_by, r.requested_by) }}</td>
                     <td>{{ r.created_at|daytime }}</td>
@@ -316,7 +340,6 @@
                   {% for r in closed_requests %}
                     <tr style="opacity:.6">
                       <td><a href="/products/{{ r.product_id }}">{{ r.display_name }}</a></td>
-                      <td class="num">{{ r.quantity }}</td>
                       <td>{{ r.customer_name or '—' }}</td>
                       <td>{{ names.get(r.requested_by, r.requested_by) }}</td>
                       <td>{{ r.created_at|daytime }}</td>
@@ -329,7 +352,7 @@
               </table>
             </div>
           {% else %}
-            <p class="muted" style="margin:0">No open requests. Open a product and click <strong>Request this item</strong> to ask for it.</p>
+            <p class="muted" style="margin:0">No open requests. Use <strong>Request a product</strong> above, or open a product and click <strong>Request this item</strong>.</p>
           {% endif %}
         </div>
 
@@ -425,14 +448,10 @@
         {% if mode != 'edit' %}
           <div class="panel request-form{% if rb %} open{% endif %}" id="request">
             <h2>Request this item</h2>
-            <p class="muted" style="margin-top:0">The request goes on the Product Database page with this product's details and your name.
-              An Admin, you, or the customer's sales rep ticks it off when it's handled.</p>
+            <p class="muted" style="margin-top:0">Asks for one of this product. The request goes on the Product Database page with your name, and
+              Admins get an email. An Admin, you, or the customer's sales rep ticks it off when it's handled.</p>
             <form method="post" action="/products/{{ p.id }}/request-item">
               <div class="row">
-                <div>
-                  <label>Quantity</label>
-                  <input name="quantity" type="number" min="1" max="999" value="{{ rb.quantity or 1 }}" required style="width:100px">
-                </div>
                 {% if can('client_view') %}
                   <div style="min-width:260px">
                     <label>For customer (optional)</label>

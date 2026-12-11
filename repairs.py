@@ -458,6 +458,9 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
     # ----- Queue (list) -----
     @app.route('/repairs')
     def repairs():
+        # v1.30: one Repairs page. ?type=core shows the core repairs list (cores.py) under the same page.
+        if request.args.get('type') == 'core':
+            return app.view_functions['cores']()
         c = conn()
         me = g.user['username']
         teams = user_teams()
@@ -527,6 +530,94 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
                       queue=queue if stage not in STAGES else '', stage=stage, rep=rep, tech=tech, q=q,
                       reps=reps, techs=techs, reports_count=reports_count, open_count=sum(v for k, v in counts.items() if k != 'Closed'))
 
+    # ----- v1.30: core repairs from + New Repair Ticket -----
+    def core_options():
+        # Core repair choices: one of our stock items (Send to repair rules) or a new core (receiving rules).
+        return {'core_stock_ok': can('send_to_repair'), 'core_new_ok': can('receive')}
+
+    def new_core(c, f, send_back):
+        import history
+        if f.get('core_source') == 'stock':
+            if not can('send_to_repair'):
+                return send_back("Your role can't send our stock items to repair.")
+            uid = f.get('unit_id', '')
+            u = c.execute('SELECT * FROM units WHERE id=?', (int(uid),)).fetchone() if uid.isdigit() else None
+            if u is None:
+                return send_back('Pick the stock item from the search results.')
+            if u['status'] == 'Sold archive':
+                return send_back('Sold items cannot be sent to repair.')
+            if history.related(c, u)['open_core']:
+                return send_back(f"{u['inventory_code'] or 'That item'} already has an open repair ticket.")
+            reason = f.get('reason', '').strip()
+            if not reason:
+                return send_back("Say what's wrong with it.")
+            c.execute('BEGIN IMMEDIATE')
+            cid, code = history.send_to_repair(c, u, reason[:500], g.user['username'], make_inventory_code)
+            c.commit(); c.close()
+            flash(f"Created core repair {code} for {u['inventory_code'] or 'the stock item'}. The item is now at the Repair location.")
+            return redirect(f'/cores/{cid}')
+        if f.get('core_source') != 'new':
+            return send_back('Choose one of our stock items, or a new core.')
+        if not can('receive'):
+            return send_back("Your role can't add new cores. Ask Shipping or an Admin.")
+        model = f.get('core_model', '').strip()
+        if not model:
+            return send_back('Enter the model.')
+        maker, problem = choices.check_manufacturer(f.get('core_manufacturer', '').strip())
+        if problem:
+            return send_back(problem)
+        location = f.get('core_location', '').strip()
+        if location:
+            location = choices.location(location) or ''
+            if location not in choices.PLACES:
+                return send_back('Pick the location from the list.')
+        raw = f.get('core_cost', '').strip().replace('$', '').replace(',', '')
+        try:
+            cost = float(raw) if raw else None
+        except ValueError:
+            return send_back('Enter the purchase cost as a number, or leave it blank.')
+        if cost is not None and cost < 0:
+            return send_back('The purchase cost cannot be negative.')
+        serial = f.get('core_serial', '').strip()
+        c.execute('BEGIN IMMEDIATE')
+        code = make_inventory_code(c, 'CR')
+        cur = c.execute("""INSERT INTO core_items(inventory_code, manufacturer, product_raw, serial, location, supplier,
+                           original_cost, notes, created_at, received_by) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                        (code, maker or None, model[:200], serial[:120], location or None, None, cost,
+                         clean_note(f.get('core_notes', '')), datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                         g.user['username']))
+        cid = cur.lastrowid
+        c.commit()
+        prior = serial_matches(c, serial, exclude=('core', cid)) if serial else []
+        c.close()
+        flash(f'Created core repair {code} in Needs Repair.')
+        for m in prior:
+            flash('⚠ Serial number alert: this S/N is also on ' + m['code'] + ' — ' + m['manufacturer'] + ' ' + m['product'] + ' [' + m['status'] + ']')
+        return redirect(f'/cores/{cid}')
+
+    @app.get('/api/stock-lookup')
+    def stock_lookup():
+        # v1.30: find one of our stock items by serial, CC code or model, for a core repair on + New Repair Ticket.
+        if not can('send_to_repair'):
+            return {'results': []}, 403
+        q = request.args.get('q', '').strip()
+        if len(q) < 2:
+            return {'results': []}
+        import history
+        squash = re.sub(r'\s+', '', q).upper()
+        like = '%' + q + '%'
+        c = conn()
+        try:
+            rows = c.execute("""SELECT * FROM units WHERE status<>'Sold archive' AND (REPLACE(UPPER(COALESCE(serial,'')),' ','') LIKE ?
+                                OR UPPER(COALESCE(inventory_code,'')) LIKE ? OR product_raw LIKE ?)
+                                ORDER BY id DESC LIMIT 12""", ('%' + squash + '%', '%' + q.upper() + '%', like)).fetchall()
+            out = [{'id': u['id'], 'code': u['inventory_code'] or f"#{u['id']}", 'product': u['product_raw'] or '',
+                    'manufacturer': u['manufacturer'] or '', 'serial': u['serial'] or '', 'location': u['physical_location'] or '',
+                    'status': u['status'] or '', 'open_core': bool(history.related(c, u)['open_core'])} for u in rows]
+        finally:
+            c.close()
+        return {'results': out}
+
     # ----- New ticket -----
     @app.route('/repairs/new', methods=['GET', 'POST'])
     def repair_new():
@@ -534,8 +625,9 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
         if request.method == 'GET':
             techs = tech_list(c); suggestion = next_rma(c); c.close()
             me = g.user['username'] if 'Technician' in roles_of(g.user) else ''
+            kind = request.args.get('kind') if request.args.get('kind') in ('customer', 'core') else 'customer'
             return render(mode='new', today=today_pacific().isoformat(), preset_client=request.args.get('client', ''),
-                          techs=techs, rma_suggestion=suggestion, assign_default=me)
+                          techs=techs, rma_suggestion=suggestion, assign_default=me, fv={'kind': kind}, **core_options())
         f = request.form
         if not can('rma_create'):
             c.close(); flash("Your role can't create repair tickets."); return redirect(url_for('repairs'))
@@ -545,7 +637,10 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
             techs = tech_list(c); suggestion = next_rma(c); c.close()
             flash(message)
             return render(mode='new', today=today_pacific().isoformat(), preset_client='', techs=techs,
-                          rma_suggestion=suggestion, assign_default='', fv=f.to_dict()), 400
+                          rma_suggestion=suggestion, assign_default='', fv=f.to_dict(), **core_options()), 400
+
+        if f.get('kind') == 'core':
+            return new_core(c, f, send_back)
 
         client = resolve_client(c, f.get('customer', ''))
         if client is None:

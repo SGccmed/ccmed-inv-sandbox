@@ -557,7 +557,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>CC Medical | {{ 'New repair quote' if mode == 'quick' else 'Eval report ' ~ (r.inventory_code or r.rma) }}</title>
+    <title>CC Medical | {{ 'New report' if mode == 'quick' else 'Eval report ' ~ (r.inventory_code or r.rma) }}</title>
     <style>
       * {
         box-sizing: border-box
@@ -903,7 +903,7 @@
         {% endif %}
       </div>
     {% endmacro %}
-    <header class="top">Customer Repairs / {{ 'New repair quote' if mode == 'quick' else 'Eval report' }}</header>
+    <header class="top">Repairs / {{ 'New report' if mode == 'quick' else 'Eval report' }}</header>
     <main class="content">
       {% with messages=get_flashed_messages() %}
         {% for m in messages %}
@@ -914,7 +914,7 @@
       {% if mode == 'quick' %}
         <div class="head">
           <div>
-            <h1>New repair quote</h1>
+            <h1>New report</h1>
             <div class="muted">One form: it opens the repair ticket (at Eval Complete) and writes its report, ready to print.</div>
           </div>
           <a href="/repairs">← Repair queue</a>

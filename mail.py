@@ -240,11 +240,11 @@ def send_later(conn, to, subject, html, kind="", actor=""):
 
 # ---- Notifications -----------------------------------------------------------------------------------------
 
-REQUEST_ROLES = ("Sales", "Admin", "SuperAdmin")
+REQUEST_ROLES = ("Admin", "SuperAdmin")   # v1.30: Admins only (was Sales + Admins in v1.29)
 
 
 def stock_request_new(conn, rid, base_url, actor):
-    """Request this item: email Sales and Admins (v1.29)."""
+    """Request this item: email Admins and SuperAdmins (v1.29; Admins only since v1.30)."""
     c = conn()
     try:
         r = c.execute("""SELECT sr.*, p.display_name, p.manufacturer, u.full_name AS who
@@ -256,7 +256,7 @@ def stock_request_new(conn, rid, base_url, actor):
         to = staff_with_roles(c, REQUEST_ROLES)
     finally:
         c.close()
-    rows = [("Product", r["display_name"]), ("Quantity", str(r["quantity"])),
+    rows = [("Product", r["display_name"]),
             ("Customer", r["customer_name"] or "—"), ("Requested by", r["who"] or r["requested_by"]),
             ("Available now", str(avail))]
     table = "".join(f'<tr><td style="color:#6b7c8c;padding:3px 14px 3px 0">{escape(k)}</td><td><b>{escape(v)}</b></td></tr>'
@@ -264,7 +264,7 @@ def stock_request_new(conn, rid, base_url, actor):
     note = f'<p style="margin-top:10px"><b>Note:</b> {escape(r["note"])}</p>' if r["note"] else ""
     html = wrap("New stock request", f"<table>{table}</table>{note}",
                 base_url.rstrip("/") + f"/products/{r['product_id']}", "Open the product")
-    subject = f"Stock request: {r['quantity']} × {r['display_name']}" + (f" for {r['customer_name']}" if r["customer_name"] else "")
+    subject = f"Stock request: {r['display_name']}" + (f" for {r['customer_name']}" if r["customer_name"] else "")
     send_later(conn, to, subject, html, "stock request", actor)
 
 
@@ -280,7 +280,7 @@ def stock_request_closed(conn, rid, base_url, actor):
         c.close()
     if not r or not r["email"] or not r["active"] or r["closed_by"] == r["requested_by"]:
         return
-    body = (f"<p>Your request for <b>{escape(str(r['quantity']))} × {escape(r['display_name'])}</b>"
+    body = (f"<p>Your request for <b>{escape(r['display_name'])}</b>"
             + (f" for {escape(r['customer_name'])}" if r["customer_name"] else "")
             + f" was ticked off by <b>{escape(r['closer'] or r['closed_by'])}</b>.</p>")
     send_later(conn, [r["email"]], f"Stock request closed: {r['display_name']}",
@@ -323,7 +323,7 @@ PAGE = """<p><a href="/products/admin">Back to admin</a></p>
 
 <div class="panel">
   <h1>Who gets notification emails</h1>
-  <p><b>Request this item</b> (Product Database) emails active Sales, Admin and SuperAdmin accounts that have an email.
+  <p><b>Request this item</b> (Product Database) emails active Admin and SuperAdmin accounts that have an email.
     When a request is ticked off, the person who asked gets an email (unless they closed it themselves).</p>
   <div style="overflow-x:auto"><table>
     <tr><th>Account</th><th>Roles</th><th>Email</th><th>Stock requests</th></tr>

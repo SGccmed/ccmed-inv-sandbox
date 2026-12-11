@@ -315,6 +315,11 @@
       ::placeholder {
         color: #a3b0bc
       }
+      /* v1.30: Customer repairs | Core repairs switch (same as repairs.html) */
+      .kindswitch { display: flex; gap: 6px; margin: 0 0 14px; flex-wrap: wrap; }
+      .kindswitch a { padding: 8px 14px; border-radius: 999px; border: 1px solid #c9d6e3; background: #fff; color: #23384c; text-decoration: none; font-weight: 600; }
+      .kindswitch a.on { background: #0b5394; border-color: #0b5394; color: #fff; }
+      .kindswitch a span { margin-left: 6px; font-weight: 400; opacity: .8; }
       .tabs {
         display: flex;
         gap: 6px;
@@ -596,7 +601,7 @@
     <div class="shell">
       <!--sidebar-->
       <div class="main">
-        <header class="top">Core Repairs / Internal Repairs</header>
+        <header class="top">Repairs / Core repairs</header>
         <main class="content">
           {% with messages=get_flashed_messages() %}
             {% for m in messages %}
@@ -608,18 +613,23 @@
           {#  LIST OF CORES                                                       #}
           {# ================================================================== #}
           {% if not detail %}
+            {% set kn = sidebar_counts() %}
+            <div class="kindswitch">
+              <a href="/repairs">Customer repairs<span>{{ kn.repairs }}</span></a>
+              <a class="on" href="/repairs?type=core">Core repairs<span>{{ kn.cores }}</span></a>
+            </div>
             <div class="head">
               <div>
                 <h1>Core repairs</h1>
-                <div class="muted">Broken units we own and fix to sell. Add new cores on + New Inventory (type CR).</div>
+                <div class="muted">Units we own and fix to sell or return to stock.</div>
               </div>
-              {% if can('receive') %}
-                <a class="btn" href="/inventory/new">+ Receive a core</a>
+              {% if can('send_to_repair') or can('receive') %}
+                <a class="btn" href="/repairs/new?kind=core">+ New Repair Ticket</a>
               {% endif %}
             </div>
             <div class="stagecards">
               {% for s in stages %}
-                <a href="/cores?stage={{s|urlencode}}" class="{% if stage==s %}on{% endif %}">
+                <a href="/repairs?type=core&stage={{s|urlencode}}" class="{% if stage==s %}on{% endif %}">
                   <span>{{s}}</span>
                   <strong>{{counts.get(s,0)}}</strong>
                   <small>{% if stages[s].hold %}on hold{% elif s in closed_stages %}done{% else %}&nbsp;{% endif %}</small>
@@ -630,7 +640,7 @@
               <h2>
                 {% if stage in stages %}{{stage}}{% elif stage=='all' %}All cores{% else %}Open cores{% endif %}
                 <span class="muted">· {{rows|length}} shown · click a column to sort ·
-                  {% if stage %}<a href="/cores">open only</a>{% else %}<a href="/cores?stage=all">include converted</a>{% endif %}</span>
+                  {% if stage %}<a href="/repairs?type=core">open only</a>{% else %}<a href="/repairs?type=core&stage=all">include converted</a>{% endif %}</span>
               </h2>
               <div class="tablewrap">
                 <table>
@@ -683,7 +693,7 @@
                   Serial {% if detail.serial %}<span data-copy>{{detail.serial}}</span>{% else %}—{% endif %} · Location {{detail.location or '—'}} · Received {{detail.created_at|day}}
                 </div>
               </div>
-              <a href="/cores">← Back to cores</a>
+              <a href="/repairs?type=core">← Back to core repairs</a>
             </div>
 
             <div class="grid">

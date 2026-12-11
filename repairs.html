@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>CC Medical | Customer Repairs</title>
+    <title>CC Medical | Repairs</title>
     <style>
       :root {
         --navy: #112a42;
@@ -320,6 +320,24 @@
       ::placeholder {
         color: #a3b0bc
       }
+      /* v1.30: Customer repairs | Core repairs switch, and the kind choice on + New Repair Ticket */
+      .kindswitch { display: flex; gap: 6px; margin: 0 0 14px; flex-wrap: wrap; }
+      .kindswitch a { padding: 8px 14px; border-radius: 999px; border: 1px solid #c9d6e3; background: #fff; color: #23384c; text-decoration: none; font-weight: 600; }
+      .kindswitch a.on { background: #0b5394; border-color: #0b5394; color: #fff; }
+      .kindswitch a span { margin-left: 6px; font-weight: 400; opacity: .8; }
+      .kindpick { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+      .kindpick label { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 12px 38px; border: 1px solid #c9d6e3; border-radius: 10px; cursor: pointer; position: relative; font-weight: 400; }
+      .kindpick label input { position: absolute; left: 14px; top: 15px; margin: 0; width: auto; height: auto; padding: 0; }
+      .kindpick label span { color: #5c6f80; font-size: 13px; }
+      .kindpick label.on { border-color: #0b5394; box-shadow: 0 0 0 1px #0b5394 inset; background: #f3f8fd; }
+      .kindpick.small label { padding-top: 9px; padding-bottom: 9px; }
+      .stockresults { border: 1px solid #c9d6e3; border-radius: 8px; margin-top: 4px; max-height: 300px; overflow: auto; background: #fff; }
+      .stockresults button { display: block; width: 100%; text-align: left; background: none; color: #182b3c; border: 0; border-bottom: 1px solid #edf1f5; padding: 8px 10px; border-radius: 0; font-weight: 400; }
+      .stockresults button:hover:not([disabled]) { background: #f3f8fd; }
+      .stockresults button[disabled] { opacity: .55; cursor: not-allowed; }
+      .stockresults button span { display: block; color: #5c6f80; font-size: 12px; }
+      .stockresults .none { padding: 8px 10px; color: #5c6f80; }
+      [hidden] { display: none !important; }
       .tabs {
         display: flex;
         gap: 6px;
@@ -575,7 +593,7 @@
     <div class="shell">
       <!--sidebar-->
       <div class="main">
-        <header class="top">Customer Repairs / Repair Tickets</header>
+        <header class="top">Repairs / {{ "New repair ticket" if mode == "new" else "Customer repairs" }}</header>
         <main class="content">
           {% with messages=get_flashed_messages() %}
             {% for m in messages %}
@@ -587,13 +605,18 @@
           {#  QUEUE: the list of tickets                                           #}
           {# ================================================================== #}
           {% if mode=='list' %}
+            {% set kn = sidebar_counts() %}
+            <div class="kindswitch">
+              <a class="on" href="/repairs">Customer repairs<span>{{ kn.repairs }}</span></a>
+              <a href="/repairs?type=core">Core repairs<span>{{ kn.cores }}</span></a>
+            </div>
             <div class="head">
               <div>
-                <h1>Repair queue</h1>
+                <h1>Customer repairs</h1>
                 <div class="muted">Each ticket is one customer-owned unit. The colour bar shows whose turn it is.</div>
               </div>
               {% if can('rma_create') %}
-                <a class="btn" href="/repairs/new">+ New repair ticket</a>
+                <a class="btn" href="/repairs/new">+ New Repair Ticket</a>
               {% endif %}
             </div>
 
@@ -729,16 +752,29 @@
           {#  NEW TICKET                                                          #}
           {# ================================================================== #}
           {% elif mode=='new' %}
+            {% set kind = fv.kind if fv and fv.kind in ('customer', 'core') else 'customer' %}
+            {% set core_ok = core_stock_ok or core_new_ok %}
             <div class="head">
               <h1>New repair ticket</h1>
-              <a href="/repairs">← Back to the queue</a>
-            </div>
-            <div class="guide">
-              <strong>One ticket per unit.</strong> The ticket starts in <strong>Received</strong>, in the repair
-              team's queue. Units arriving with other stock can also be received through + New Inventory (type RP).
+              <a href="/repairs">← Back to Repairs</a>
             </div>
             <div class="panel">
-              <form method="post" data-unsaved>
+              <form method="post" data-unsaved id="newticket">
+                {# v1.30: one form for both kinds of repair #}
+                <div class="kindpick" role="radiogroup" aria-label="Kind of repair">
+                  <label class="{% if kind == 'customer' %}on{% endif %}"><input type="radio" name="kind" value="customer" {% if kind == 'customer' %}checked{% endif %}>
+                    <strong>Customer repair</strong><span>A customer's unit sent in to us (RP ticket)</span></label>
+                  {% if core_ok %}
+                    <label class="{% if kind == 'core' %}on{% endif %}"><input type="radio" name="kind" value="core" {% if kind == 'core' %}checked{% endif %}>
+                      <strong>Core repair</strong><span>One of our own units to fix (CR ticket)</span></label>
+                  {% endif %}
+                </div>
+
+                <div data-kind="customer">
+                <div class="guide">
+                  <strong>One ticket per unit.</strong> The ticket starts in <strong>Received</strong>, in the repair
+                  team's queue. Units arriving with other stock can also be received through + New Inventory (type RP).
+                </div>
                 <div class="fields">
                   <div class="field">
                     <label>Customer *</label>
@@ -780,7 +816,7 @@
                     <select name="assigned_to">
                       <option value="">Not assigned yet</option>
                       {% for t in techs %}
-                        <option value="{{t.username}}" {% if t.username==(fv.assigned_to if fv else assign_default) %}selected{% endif %}>{{t.name}}</option>
+                        <option value="{{t.username}}" {% if t.username==(fv.assigned_to if fv and 'assigned_to' in fv else assign_default) %}selected{% endif %}>{{t.name}}</option>
                       {% endfor %}
                     </select>
                     <div class="hint">Optional. A tech can also assign themselves when they pick it up. Technicians opening a ticket are assigned to it.</div>
@@ -790,12 +826,143 @@
                     <textarea name="notes" rows="3" data-rich placeholder="What the customer reported, what came in the box, visible damage, any loaner sent.">{{fv.notes or ''}}</textarea>
                   </div>
                 </div>
+                </div>
+
+                {% if core_ok %}
+                  {% set src = fv.core_source if fv and fv.core_source in ('stock', 'new') else ('stock' if core_stock_ok else 'new') %}
+                  <div data-kind="core">
+                    <div class="guide">
+                      <strong>Core repair:</strong> a unit we own that needs fixing. It goes to the <strong>Core repairs</strong>
+                      tab in <strong>Needs Repair</strong>.
+                    </div>
+                    <div class="kindpick small">
+                      {% if core_stock_ok %}
+                        <label class="{% if src == 'stock' %}on{% endif %}"><input type="radio" name="core_source" value="stock" {% if src == 'stock' %}checked{% endif %}>
+                          <strong>One of our stock items</strong><span>Find it by serial, CC- code or model; the product fills in</span></label>
+                      {% endif %}
+                      {% if core_new_ok %}
+                        <label class="{% if src == 'new' %}on{% endif %}"><input type="radio" name="core_source" value="new" {% if src == 'new' %}checked{% endif %}>
+                          <strong>A new core</strong><span>Bought broken, not in stock yet</span></label>
+                      {% endif %}
+                    </div>
+                    {% if core_stock_ok %}
+                      <div data-source="stock" class="fields">
+                        <div class="field wide">
+                          <label>Stock item *</label>
+                          <input id="stocksearch" value="{{fv.stock_label or ''}}" autocomplete="off" placeholder="Type a serial, CC- code or model">
+                          <input type="hidden" name="unit_id" value="{{fv.unit_id or ''}}">
+                          <input type="hidden" name="stock_label" value="{{fv.stock_label or ''}}">
+                          <div id="stockresults" class="stockresults" hidden></div>
+                          <div class="hint" id="stockpicked">{% if fv.stock_label %}Picked: <strong>{{fv.stock_label}}</strong>{% else %}Pick one from the results. Sold items aren't listed.{% endif %}</div>
+                        </div>
+                        <div class="field wide">
+                          <label>What's wrong *</label>
+                          <input name="reason" maxlength="500" value="{{fv.reason or ''}}" placeholder="e.g. dead elements, cracked lens, fails airscan">
+                          <div class="hint">The item moves to the Repair location and keeps its stock record; the repair costs are added to it when it's returned to stock.</div>
+                        </div>
+                      </div>
+                    {% endif %}
+                    {% if core_new_ok %}
+                      <div data-source="new" class="fields">
+                        <div class="field">
+                          <label>Manufacturer</label>
+                          <input name="core_manufacturer" value="{{fv.core_manufacturer or ''}}" data-combo="dl-manufacturers" data-strict autocomplete="off" placeholder="Pick a manufacturer">
+                        </div>
+                        <div class="field">
+                          <label>Model *</label>
+                          <input name="core_model" value="{{fv.core_model or ''}}" data-combo="dl-products" autocomplete="off" placeholder="Pick or type, e.g. C1-6-D">
+                        </div>
+                        <div class="field">
+                          <label>Serial number</label>
+                          <input name="core_serial" value="{{fv.core_serial or ''}}" placeholder="As printed on the unit">
+                        </div>
+                        <div class="field">
+                          <label>Location</label>
+                          <input name="core_location" value="{{fv.core_location or ''}}" data-combo="dl-places" data-strict autocomplete="off" placeholder="e.g. F3 or Repair">
+                        </div>
+                        <div class="field">
+                          <label>Purchase cost</label>
+                          <input name="core_cost" value="{{fv.core_cost or ''}}" data-money inputmode="decimal" placeholder="0.00">
+                        </div>
+                        <div class="field wide">
+                          <label>Notes</label>
+                          <textarea name="core_notes" rows="3" data-rich placeholder="Where it came from, what's wrong, anything in the box.">{{fv.core_notes or ''}}</textarea>
+                        </div>
+                      </div>
+                    {% endif %}
+                  </div>
+                {% endif %}
+
                 <div class="actions">
-                  <button>Create ticket</button>
+                  <button id="createbtn">Create ticket</button>
                   <a class="btn secondary" href="/repairs">Cancel</a>
                 </div>
               </form>
             </div>
+            <script>
+              (function () {
+                // v1.30: show the fields for the chosen kind of repair; hidden fields are disabled so they aren't sent
+                // or checked by the browser.
+                var form = document.getElementById('newticket');
+                function picked(name) { var r = form.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : ''; }
+                function sync() {
+                  var kind = picked('kind'), src = picked('core_source');
+                  form.querySelectorAll('[data-kind]').forEach(function (box) {
+                    var on = box.getAttribute('data-kind') === kind;
+                    box.hidden = !on;
+                    box.querySelectorAll('input:not([type=radio]), textarea, select').forEach(function (el) {
+                      if (!el.closest('[data-source]')) el.disabled = !on;
+                    });
+                  });
+                  form.querySelectorAll('[data-source]').forEach(function (box) {
+                    var on = kind === 'core' && box.getAttribute('data-source') === src;
+                    box.hidden = !on;
+                    box.querySelectorAll('input, textarea, select').forEach(function (el) { el.disabled = !on; });
+                  });
+                  form.querySelectorAll('.kindpick label').forEach(function (l) { l.classList.toggle('on', l.querySelector('input').checked); });
+                  var cust = form.querySelector('input[name="customer"]');
+                  if (cust) cust.required = kind === 'customer';
+                  document.getElementById('createbtn').textContent = kind === 'core' ? 'Create core repair' : 'Create ticket';
+                }
+                form.addEventListener('change', function (e) { if (e.target.name === 'kind' || e.target.name === 'core_source') sync(); });
+                sync();
+
+                // Stock item search (one of our items, by serial / CC- code / model)
+                var box = document.getElementById('stocksearch');
+                if (!box) return;
+                var results = document.getElementById('stockresults'), idBox = form.querySelector('input[name="unit_id"]'),
+                    labelBox = form.querySelector('input[name="stock_label"]'), note = document.getElementById('stockpicked'), timer;
+                function esc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+                box.addEventListener('input', function () {
+                  idBox.value = ''; labelBox.value = '';
+                  note.textContent = 'Pick one from the results. Sold items aren\'t listed.';
+                  clearTimeout(timer);
+                  var q = box.value.trim();
+                  if (q.length < 2) { results.hidden = true; return; }
+                  timer = setTimeout(function () {
+                    fetch('/api/stock-lookup?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (d) {
+                      if (!d.results.length) { results.innerHTML = '<div class="none">No stock item matches.</div>'; results.hidden = false; return; }
+                      results.innerHTML = d.results.map(function (u, i) {
+                        return '<button type="button" data-i="' + i + '"' + (u.open_core ? ' disabled title="Already has an open repair"' : '') + '>' +
+                          '<strong>' + esc(u.code) + '</strong> · ' + esc((u.manufacturer + ' ' + u.product).trim()) +
+                          '<span>S/N ' + esc(u.serial || '—') + ' · ' + esc(u.location || 'no location') + ' · ' + esc(u.status) +
+                          (u.open_core ? ' · already in repair' : '') + '</span></button>';
+                      }).join('');
+                      results.hidden = false;
+                      results.querySelectorAll('button').forEach(function (b) {
+                        b.addEventListener('click', function () {
+                          var u = d.results[+b.getAttribute('data-i')];
+                          var label = u.code + ' · ' + (u.manufacturer + ' ' + u.product).trim() + ' · S/N ' + (u.serial || '—');
+                          idBox.value = u.id; labelBox.value = label; box.value = label;
+                          note.innerHTML = 'Picked: <strong>' + esc(label) + '</strong>';
+                          results.hidden = true;
+                        });
+                      });
+                    });
+                  }, 200);
+                });
+              })();
+            </script>
 
           {# ================================================================== #}
           {#  TICKET PAGE                                                         #}

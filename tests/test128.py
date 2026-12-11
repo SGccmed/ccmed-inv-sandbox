@@ -107,7 +107,7 @@ html = page(adm, f'/admin/import/{bid}')
 check('Ready to import' in html and 'Problems' in html and 'Tabs with no changes' in html, 'overview tiles')
 check('Issues to look at' in html and 'Open all issues' in html, 'overview issues')
 check(html.count('class="stepper"') == 1 and 'Review &amp; import' in html and '/customers' in html, 'stepper with the steps, Customers and Review')
-check('Left out' in html and 'v1.30' in html, 'tabs not imported yet are listed with the reason')
+check('Left out' in html and 'v1.31' in html, 'tabs not imported yet are listed with the reason')
 
 # ---- A step: levels, fields matched to a sample, rows in a box without padding ----
 f = q1("SELECT * FROM import_files WHERE batch_id=? AND kind='stock_us'", bid)

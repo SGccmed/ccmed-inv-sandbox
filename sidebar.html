@@ -497,10 +497,13 @@
       <div class="ccm-sub">
         <div class="ccm-sub-title">Repairs</div>
         {% if can('quick_quote') %}
-          <a class="ccm-link {% if sb_path == '/repairs/quote/new' %}on{% endif %}" href="/repairs/quote/new"><span>+ New repair quote</span></a>
+          <a class="ccm-link {% if sb_path == '/repairs/quote/new' %}on{% endif %}" href="/repairs/quote/new"><span>+ New Report</span></a>
         {% endif %}
-        <a class="ccm-link {% if sb_path.startswith('/repairs') and sb_path != '/repairs/quote/new' %}on{% endif %}" href="/repairs"><span>Customer Repairs (RP)</span><span class="ccm-count" title="Open tickets">{{ sb_n.repairs }}</span></a>
-        <a class="ccm-link {% if sb_path.startswith('/cores') %}on{% endif %}" href="/cores"><span>Core Repairs (CR)</span><span class="ccm-count" title="Open cores">{{ sb_n.cores }}</span></a>
+        {% if can('rma_create') %}
+          <a class="ccm-link {% if sb_path == '/repairs/new' %}on{% endif %}" href="/repairs/new"><span>+ New Repair Ticket</span></a>
+        {% endif %}
+        {# v1.30: one Repairs page with Customer repairs | Core repairs; the count is both #}
+        <a class="ccm-link {% if (sb_path.startswith('/repairs') and sb_path not in ('/repairs/quote/new', '/repairs/new')) or sb_path.startswith('/cores') %}on{% endif %}" href="/repairs"><span>Repairs</span><span class="ccm-count" title="Open repair tickets and core repairs">{{ sb_n.repairs + sb_n.cores }}</span></a>
       </div>
     </div>
 

@@ -169,7 +169,7 @@ cl = db.execute('SELECT client_code, name FROM clients LIMIT 1').fetchone()
 r = tech.post('/repairs/new', data={'customer': f"{cl['client_code']} · {cl['name']}", 'received_date': '2026-11-05', 'serial': 'TECH-NEW-1', 'model': 'L1'}, headers=H)
 new = db.execute("SELECT * FROM customer_repairs WHERE serial='TECH-NEW-1'").fetchone()
 check(new is not None and new['assigned_to'] == 'repair', 'tech ticket created and assigned')
-st, b = body(tech, '/repairs'); check('+ New repair ticket' in b, 'tech sees new ticket button')
+st, b = body(tech, '/repairs'); check('+ New Repair Ticket' in b, 'tech sees new ticket button')
 
 # ---- Core start/end ----
 cid = db.execute("SELECT id FROM core_items WHERE stage='Needs Repair' LIMIT 1").fetchone()[0]

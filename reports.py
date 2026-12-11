@@ -445,7 +445,7 @@ def register_report_routes(app, conn, base_dir):
                       'notes': v['reported_problem']}
             c.execute('BEGIN IMMEDIATE')
             rid = R.create_ticket(c, client=client, rma=f.get('rma', ''), received=received, fields=fields,
-                                  assigned_to=tech or None, note='Created with + New repair quote')
+                                  assigned_to=tech or None, note='Created with + New Report')
             r = c.execute('SELECT * FROM customer_repairs WHERE id=?', (rid,)).fetchone()
             R.move_ticket(c, r, 'Eval Complete', 'Evaluated on the quick repair quote')
             r = c.execute('SELECT * FROM customer_repairs WHERE id=?', (rid,)).fetchone()

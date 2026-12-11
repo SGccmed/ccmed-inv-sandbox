@@ -117,7 +117,7 @@ want = {('Inventory_Ultrasound.xl', 'Location'): 'stock_us', ('Inventory_Ultraso
 for key, kind in want.items():
     got = next((v for k, v in kinds.items() if k[0].startswith(key[0][:18]) and k[1] == key[1]), None)
     check(got and got[0] == kind, f'{key} detected as {got}, want {kind}')
-check('v1.30' in kinds.get(next(k for k in kinds if k[1] == 'Cores owed to Vendor'), ('', '', ''))[2], 'owed-cores tabs say v1.30')
+check('v1.31' in kinds.get(next(k for k in kinds if k[1] == 'Cores owed to Vendor'), ('', '', ''))[2], 'owed-cores tabs say v1.31')
 html = page(adm, f'/admin/import/{bid}')
 check('Start the guided import' in html and 'Files and tabs' in html, 'overview page')
 

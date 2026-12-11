@@ -50,9 +50,9 @@ avail = db.execute("SELECT COUNT(*) FROM units WHERE product_id=? AND status='Ac
 html = adm.get('/products?q=C1-6-D').get_data(as_text=True)
 check(re.search(rf'GE C1-6-D</strong></a>.*?<span class="pill green">{avail}</span>', html, re.S) is not None, f'available count {avail}')
 html = adm.get('/products?instock=1').get_data(as_text=True)
-check('<span class="zero">0</span>' not in html.split('<h2>')[2], 'in-stock filter')
+check('<span class="zero">0</span>' not in html.split('placeholder="Model, manufacturer or OEM part number"')[1], 'in-stock filter')   # v1.30: the product table, after the request boxes
 html = adm.get('/products?mfr=BK').get_data(as_text=True)
-check('BK bk5000' in html and 'GE C1-6-D' not in html, 'manufacturer filter')
+check('BK bk5000' in html and 'GE C1-6-D' not in html.split('placeholder="Model, manufacturer or OEM part number"')[1], 'manufacturer filter')   # v1.30: the Request box lists every product
 
 # ---- Product page: stock by group, filters ----
 pid = db.execute("""SELECT product_id FROM units WHERE product_id IS NOT NULL GROUP BY product_id
@@ -96,14 +96,14 @@ check(r.status_code == 302 and r.headers['Location'].endswith(f'/products/{probe
 
 # ---- Stock requests ----
 cl = db.execute("SELECT id, client_code, name, account_owner FROM clients WHERE account_owner='sales' LIMIT 1").fetchone()
-r = sales2.post(f'/products/{pid}/request-item', data={'quantity': '2', 'customer': f"{cl['client_code']} · {cl['name']}", 'note': 'Needed Friday'}, headers=H)
+r = sales2.post(f'/products/{pid}/request-item', data={'customer': f"{cl['client_code']} · {cl['name']}", 'note': 'Needed Friday'}, headers=H)
 check(r.status_code == 302 and any('Request sent' in m for m in flashes(sales2)), 'request sent')
 req = db.execute("SELECT * FROM stock_requests ORDER BY id DESC LIMIT 1").fetchone()
-check(req['product_id'] == pid and req['quantity'] == 2 and req['client_id'] == cl['id'] and req['requested_by'] == 'sales2' and req['status'] == 'Open', f'request row {dict(req)}')
-tech.post(f'/products/{pid}/request-item', data={'quantity': '1'}, headers=H)
+check(req['product_id'] == pid and req['quantity'] == 1 and req['client_id'] == cl['id'] and req['requested_by'] == 'sales2' and req['status'] == 'Open', f'request row {dict(req)}')
+tech.post(f'/products/{pid}/request-item', data={}, headers=H)
 treq = db.execute("SELECT * FROM stock_requests ORDER BY id DESC LIMIT 1").fetchone()
 check(treq['requested_by'] == 'repair' and treq['client_id'] is None, 'tech can request without customer')
-for bad in [{'quantity': '0'}, {'quantity': 'x'}, {'quantity': '1', 'customer': 'Nobody Inc'}]:
+for bad in [{'customer': 'Nobody Inc'}]:   # v1.30: no quantity any more
     n0 = db.execute('SELECT COUNT(*) FROM stock_requests').fetchone()[0]
     sales.post(f'/products/{pid}/request-item', data=bad, headers=H); flashes(sales)
     check(db.execute('SELECT COUNT(*) FROM stock_requests').fetchone()[0] == n0, f'bad request refused {bad}')

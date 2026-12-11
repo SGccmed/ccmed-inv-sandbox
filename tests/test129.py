@@ -120,12 +120,12 @@ check('Failed' in html and 'Test email from CC Medical Inventory' in html, 'send
 pid = q1("SELECT id FROM products ORDER BY id LIMIT 1")[0]
 pname = q1('SELECT display_name FROM products WHERE id=?', pid)[0]
 reset()
-r = tech.post(f'/products/{pid}/request-item', data={'quantity': '2', 'note': 'For the <b>demo</b> bench'}, headers=H)
+r = tech.post(f'/products/{pid}/request-item', data={'note': 'For the <b>demo</b> bench'}, headers=H)
 check(r.status_code == 302, 'request made')
 s = sends()
 to = sorted(x['emailAddress']['address'] for x in s[0]['message']['toRecipients']) if s else []
-check(to == ['ada@ccmed.example', 'dana@ccmed.example'], f'request emailed to Sales + Admins with an email, not the tech/shipping: {to}')
-check(s and f'2 × {pname}' in s[0]['message']['subject'] and s[0]['message']['subject'].startswith('[STAGING] '), 'request subject: quantity and product')
+check(to == ['ada@ccmed.example'], f'request emailed to Admins only (v1.30), not Sales/tech/shipping: {to}')
+check(s and s[0]['message']['subject'] == f'[STAGING] Stock request: {pname}' and s[0]['message']['subject'].startswith('[STAGING] '), 'request subject: quantity and product')
 body = s[0]['message']['body']['content'] if s else ''
 check(f'/products/{pid}' in body and '&lt;b&gt;demo&lt;/b&gt;' in body and 'Riley Repair' in body, 'request body: link, note escaped, who asked')
 check(last_log()['kind'] == 'stock request' and last_log()['status'] == 'sent', 'request email logged')
@@ -136,14 +136,14 @@ s = sends()
 check(len(s) == 1 and s[0]['message']['toRecipients'] == [{'emailAddress': {'address': 'riley@ccmed.example'}}]
       and 'Ada Admin' in s[0]['message']['body']['content'], 'closing tells the requester who closed it')
 reset()
-sales.post(f'/products/{pid}/request-item', data={'quantity': '1'}, headers=H)
+sales.post(f'/products/{pid}/request-item', data={}, headers=H)
 rid2 = q1('SELECT id FROM stock_requests ORDER BY id DESC LIMIT 1')[0]
 reset()
 sales.post(f'/products/requests/{rid2}/close', headers=H)
 check(not sends(), 'closing your own request sends nothing')
 # a failed send never breaks the request
 answer['send'] = (500, 'oops')
-r = sales.post(f'/products/{pid}/request-item', data={'quantity': '1'}, headers=H)
+r = sales.post(f'/products/{pid}/request-item', data={}, headers=H)
 check(r.status_code == 302 and any('Request sent' in m for m in flashes(sales)) and last_log()['status'] == 'failed', 'request saved even when the email fails')
 answer['send'] = (202, '')
 
@@ -165,7 +165,7 @@ os.environ.pop('CCM_MAIL_SECRET_EXPIRES')
 
 # ---- Who gets emails table ----
 html = page(adm, '/admin/email')
-check('Who gets notification emails' in html and 'dana@ccmed.example' in html, 'recipients table')
+check('Who gets notification emails' in html and 'dana@ccmed.example' in html and 'emails active Admin and SuperAdmin' in html, 'recipients table')
 
 # ---- Staff accounts file: email part and the report ----
 envf = Path(tempfile.mkdtemp()) / 'users.env'

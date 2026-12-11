@@ -140,10 +140,10 @@ r = sales.post('/repairs/new', data={'customer': label, 'manufacturer': 'GE', 'm
 check(r.status_code == 302 and db.execute("SELECT client_id FROM customer_repairs WHERE serial='RT114'").fetchone()[0] == cust['id'], 'fixed ticket saved')
 
 # ---- Request this item keeps the form ----
-r = sales.post(f'/products/{pid1}/request-item', data={'quantity': '3', 'customer': 'nobody at all', 'note': 'For the Fresno demo'}, headers=H)
+r = sales.post(f'/products/{pid1}/request-item', data={'customer': 'nobody at all', 'note': 'For the Fresno demo'}, headers=H)
 check(r.status_code == 302 and r.headers['Location'].endswith('#request'), 'request problem goes back to the form')
 body = sales.get(f'/products/{pid1}').get_data(as_text=True)
-check('request-form open' in body and 'value="3"' in body and 'value="nobody at all"' in body and 'value="For the Fresno demo"' in body, 'request form open with values')
+check('request-form open' in body and 'value="nobody at all"' in body and 'value="For the Fresno demo"' in body, 'request form open with values')
 check('Pick the customer from the list' in body, 'request message shown')
 body = sales.get(f'/products/{pid1}').get_data(as_text=True)
 check('request-form open' not in body and 'For the Fresno demo' not in body, 'kept values used once')

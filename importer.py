@@ -16,7 +16,7 @@ The v1.27 description below still holds for what each step does with a row:
 
 1. Upload one sheet or several at once. Every tab of every file becomes one step; its kind (ultrasound stock, other
    stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners) is guessed from the file name
-   and the column names, and can be changed. Tabs that aren't imported yet (owed cores, parts/vendor returns: v1.30)
+   and the column names, and can be changed. Tabs that aren't imported yet (owed cores, parts/vendor returns: v1.31)
    or that hold only totals are skipped with the reason shown.
 2. The steps run in a fixed order: stock → cores on shelves → customers → repairs at vendors → our items at
    vendors → loaners, so later steps can link to what earlier ones made. A step opens once the ones before it are
@@ -147,9 +147,9 @@ KINDS = {
 }
 CUSTOMERS_ORDER = 4
 # Tabs we recognise but don't import (yet).
-PARKED = [(['customer owed cores', 'owed cores'], 'Customer owed cores: a tracker coming in v1.30'),
-          (['cores owed to vendor'], 'Cores owed to vendors: a tracker coming in v1.30'),
-          (['parts returns', 'vendor returns'], 'Returns to vendors for credit: a tracker coming in v1.30'),
+PARKED = [(['customer owed cores', 'owed cores'], 'Customer owed cores: a tracker coming in v1.31'),
+          (['cores owed to vendor'], 'Cores owed to vendors: a tracker coming in v1.31'),
+          (['parts returns', 'vendor returns'], 'Returns to vendors for credit: a tracker coming in v1.31'),
           (['where to send'], 'Which vendor repairs what: reference only, not imported')]
 KIND_CHOICES = [(k, v['label']) for k, v in sorted(KINDS.items(), key=lambda kv: kv[1]['order'])] + [('skip', "Don't import")]
 
