@@ -47,10 +47,11 @@ PAGES = {  # path: the item that should be highlighted (None = nothing)
     '/products/admin': 'Admin Mode', '/search?q=demo&all=1': None, '/users': 'Users', '/account/password': None,
     '/shipping': 'Shipping queue', '/admin/errors': 'Error log', '/repairs/quote/new': '+ New repair quote',   # v1.25
     '/loaners': 'Loaners', '/admin/import': 'Import data',   # v1.27
+    '/admin/email': 'Email',   # v1.29
 }
 EXPECT = {   # v1.25: + New repair quote in Repairs (not Shipping). v1.19: + New Inventory is back at the top of the Inventory group; Shipping group = Shipping queue
     'sgascoine': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New repair quote', 'Customer Repairs (RP)',
-                  'Core Repairs (CR)', 'Customers', 'Product Database', 'Shipping queue', 'Users', 'Admin Mode', 'Error log', 'Import data'],   # v1.24: Error log; v1.27: Import data
+                  'Core Repairs (CR)', 'Customers', 'Product Database', 'Shipping queue', 'Users', 'Admin Mode', 'Error log', 'Email', 'Import data'],   # v1.24: Error log; v1.29: Email; v1.27: Import data
     'sales': ['Home', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New repair quote', 'Customer Repairs (RP)', 'Core Repairs (CR)',
               'Customers', 'Product Database', 'Shipping queue'],
     'shipping': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', 'Customer Repairs (RP)',

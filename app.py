@@ -407,11 +407,14 @@ reports.register_report_routes(app,conn,BASE)
 costs.register_cost_routes(app,conn)
 loaners.register_loaner_routes(app,conn,BASE)  # v1.27
 importer.register_import_routes(app,conn,BASE,DB,new_inventory_code)  # v1.27
+import mail  # v1.29: email through Microsoft 365 (mail.py), Admin → Email
+mail.register_mail_routes(app,conn)
 
 def init_db():
  c=conn()
  c.executescript(SCHEMA);R.ensure_repair_schema(c);ensure_entry_schema(c);cores.ensure_core_schema(c);ensure_user_schema(c);ensure_client_schema(c);home.ensure_home_schema(c);costs.ensure_cost_schema(c);ensure_product_schema(c);history.ensure_history_schema(c);theme.ensure_theme_schema(c);reports.ensure_report_schema(c);review.ensure_review_schema(c);errors.ensure_error_schema(c)
  loaners.ensure_loaner_schema(c);importer.ensure_import_schema(c)  # v1.27
+ mail.ensure_mail_schema(c)  # v1.29
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.

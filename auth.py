@@ -95,6 +95,7 @@ PERMISSIONS = {
     "errors_view":    {_SA, _A},              # v1.24: the Error log (/admin/errors)
     "backup":         {_SA},
     "restore":        {_SA, _A},            # Nov 25, 2026: Admins too (data only; accounts are kept, see app.py)
+    "mail_admin":     {_SA, _A},              # v1.29: Admin → Email (settings check, test email, sending log; mail.py)
     "import_data":    {_SA, _A},              # v1.27: Admin → Import data (old Excel sheets, preview first; importer.py)
     "loaner_manage":  {_SA, _A, _S, _SH},     # v1.27: loan an item out, edit a loan, mark it returned (loaners.py)
 }
@@ -144,17 +145,26 @@ def sync_is_admin(c):
     c.execute("UPDATE users SET is_admin=CASE WHEN (','||COALESCE(roles,'')||',') LIKE '%,SuperAdmin,%' OR (','||COALESCE(roles,'')||',') LIKE '%,Admin,%' THEN 1 ELSE 0 END")
 
 
+# v1.29: what the last start-up did with the staff accounts file, shown to Admins on the Users page (no passwords).
+USERS_FILE_REPORT = {"read": False, "path": "", "lines": []}
+
+
 def seed_users_from_env(c):
-    """Create accounts listed as CCM_USER_<anything>=username | Roles | password | Full name.
+    """Create accounts listed as CCM_USER_<anything>=username | Roles | password | Full name | email.
 
     Read from real environment variables and from a Render Secret File
     (CCM_USERS_FILE, default /etc/secrets/users.env). Existing accounts are never
-    changed, so passwords people set themselves are not overwritten.
+    changed, so passwords people set themselves are not overwritten. The email (5th part, v1.29,
+    optional) is filled in on an existing account only when it has none, so the free plan's
+    wipes don't lose who gets notification emails.
     """
     entries = {k: v for k, v in os.environ.items() if k.startswith("CCM_USER_")}
     path = os.environ.get("CCM_USERS_FILE") or "/etc/secrets/users.env"
+    report = []
+    USERS_FILE_REPORT.update(read=False, path=path, lines=report)
     try:
         with open(path, encoding="utf-8") as fh:
+            USERS_FILE_REPORT["read"] = True
             for line in fh:
                 line = line.strip()
                 if line.startswith("CCM_USER_") and "=" in line:
@@ -162,23 +172,41 @@ def seed_users_from_env(c):
                     entries.setdefault(k.strip(), v.strip().strip('"').strip("'"))
     except OSError:
         pass
+
+    def note(key, username, outcome):
+        report.append({"label": key[len("CCM_USER_"):] or key, "username": username, "outcome": outcome})
+        print(f"[users] {key}: {outcome}")
+
     for key, value in sorted(entries.items()):
         parts = [p.strip() for p in value.split("|")]
         if len(parts) < 3:
-            print(f"[users] {key}: expected 'username | Roles | password | Full name'; skipped")
+            note(key, "", "skipped: expected 'username | Roles | password | Full name | email'")
             continue
         username, roles, password = parts[0], parts[1], parts[2]
         full_name = parts[3] if len(parts) > 3 else ""
+        try:
+            email = clean_email(parts[4]) if len(parts) > 4 else ""
+        except ValueError as e:
+            note(key, username, f"email ignored: {e}")
+            email = ""
         if "CHANGE_ME" in password.upper():
-            print(f"[users] {key}: password still CHANGE_ME; skipped")
+            note(key, username, "skipped: password still CHANGE_ME")
             continue
-        if c.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+        row = c.execute("SELECT id, email FROM users WHERE username=?", (username,)).fetchone()
+        if row:
+            if email and not row["email"]:
+                c.execute("UPDATE users SET email=?, email_asked=1 WHERE id=?", (email, row["id"]))
+                note(key, username, "already here; email added")
+            else:
+                note(key, username, "already here (not changed)")
             continue
         try:
             create_user(c, username, password, full_name, roles=roles)
-            print(f"[users] created {username} ({roles})")
+            if email:
+                c.execute("UPDATE users SET email=?, email_asked=1 WHERE username=?", (email, username))
+            note(key, username, f"created ({roles or 'view only'})" + (", with email" if email else ", no email"))
         except ValueError as e:
-            print(f"[users] {key}: {e}")
+            note(key, username, f"skipped: {e}")
 
 
 EMAIL_RE = re.compile(r"^[^@\s;,<>\"']+@[^@\s;,<>\"']+\.[A-Za-z]{2,}$")
@@ -340,6 +368,7 @@ ENDPOINT_PERMISSIONS = {
     ("users", "*"): "users_manage",
     ("repair_quote_new", "*"): "quick_quote",
     ("error_log_page", "*"): "errors_view",
+    ("mail_admin", "*"): "mail_admin", ("mail_test", "*"): "mail_admin",   # v1.29
     # v1.27: imports (importer.py) and loaners (loaners.py)
     ("import_home", "*"): "import_data", ("import_upload", "*"): "import_data", ("import_batch", "*"): "import_data",
     ("import_kind", "*"): "import_data", ("import_columns", "*"): "import_data", ("import_rows", "*"): "import_data",
@@ -615,6 +644,13 @@ def register_auth(app, conn):
 <label>Roles (tick one or more)</label>
 {% for r in assignable %}<label style="display:flex;align-items:center;gap:7px;font-weight:400;font-size:14px;margin:4px 0"><input type="checkbox" name="roles" value="{{ r }}"><span><b>{{ r }}</b> <span class="muted">· {{ help[r] }}</span></span></label>{% endfor %}
 <button>Add user</button></form></div>
+<div class="panel"><h1>Staff accounts file</h1>
+{% if uf.read %}<p class="muted">Read at the last start-up (Render applies a changed Secret File on the next deploy or restart). Accounts already here are never changed, except that a missing email is filled in.</p>
+<table><tr><th>Line</th><th>Username</th><th>What happened</th></tr>
+{% for r in uf.lines %}<tr><td>{{ r.label }}</td><td>{{ r.username or '—' }}</td><td{% if r.outcome.startswith('skipped') or 'ignored' in r.outcome %} style="color:#b3261e"{% endif %}>{{ r.outcome }}</td></tr>{% else %}<tr><td colspan="3" class="muted">The file has no CCM_USER_ lines.</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No staff accounts file was found at start-up{% if uf.lines %}; accounts came from environment variables{% endif %}.</p>
+{% if uf.lines %}<table><tr><th>Line</th><th>Username</th><th>What happened</th></tr>{% for r in uf.lines %}<tr><td>{{ r.label }}</td><td>{{ r.username or '—' }}</td><td>{{ r.outcome }}</td></tr>{% endfor %}</table>{% endif %}{% endif %}
+</div>
 <div class="panel"><h1>Users</h1>{% if not super_admin %}<p class="muted">Admins can manage Sales, Shipping and Technician accounts. Admin and SuperAdmin accounts are managed by a SuperAdmin.</p>{% endif %}<div style="overflow-x:auto"><table>
 <tr><th>Username</th><th>Name &amp; roles</th><th>Status</th><th>Last sign-in</th><th>Password / access</th></tr>
 {% for u in rows %}{% set urole = (u.roles or '').split(',') %}{% set locked = u.id == g.user.id or (not super_admin and ('Admin' in urole or 'SuperAdmin' in urole)) %}<tr>
@@ -632,7 +668,7 @@ def register_auth(app, conn):
 <input type="password" name="password" placeholder="New password" minlength="{{ n }}" required autocomplete="new-password"><button class="secondary">Reset password</button></form>
 <form method="post"><input type="hidden" name="action" value="{{ 'deactivate' if u.active else 'activate' }}"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="{{ 'danger' if u.active else '' }}">{{ 'Deactivate' if u.active else 'Reactivate' }}</button></form>
 </div>{% endif %}</td></tr>{% endfor %}
-</table></div></div>""", width=1250, rows=rows, n=MIN_PASSWORD_LENGTH, assignable=assignable, help=ROLE_HELP, super_admin=super_admin)
+</table></div></div>""", width=1250, rows=rows, n=MIN_PASSWORD_LENGTH, assignable=assignable, help=ROLE_HELP, super_admin=super_admin, uf=USERS_FILE_REPORT)
 
     @app.errorhandler(403)
     def forbidden(_e):

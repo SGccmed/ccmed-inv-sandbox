@@ -541,6 +541,9 @@
           {% if can('errors_view') %}
             <a class="ccm-link {% if sb_path.startswith('/admin/errors') %}on{% endif %}" href="/admin/errors"><span>Error log</span></a>
           {% endif %}
+          {% if can('mail_admin') %}
+            <a class="ccm-link {% if sb_path.startswith('/admin/email') %}on{% endif %}" href="/admin/email"><span>Email</span></a>
+          {% endif %}
           {% if can('import_data') %}
             <a class="ccm-link {% if sb_path.startswith('/admin/import') %}on{% endif %}" href="/admin/import"><span>Import data</span></a>
           {% endif %}

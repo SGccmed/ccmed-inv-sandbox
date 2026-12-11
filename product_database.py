@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from flask import request,render_template_string,redirect,url_for,flash,session,g
 from openpyxl import load_workbook
 from auth import is_admin, actor_name, add_user_block, can
+import mail  # v1.29: stock request emails
 from clients import resolve_client
 import choices
 SCHEMA="""CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, category TEXT NOT NULL, manufacturer TEXT,model TEXT NOT NULL,display_name TEXT NOT NULL,short_description TEXT,technical_specs TEXT,description_source TEXT,spec_source TEXT,review_notes TEXT,review_status TEXT NOT NULL DEFAULT 'Pending Review',active INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(category,manufacturer,model));
@@ -200,7 +201,8 @@ def register_product_routes(app,conn,base):
    if client is None:return send_back('Pick the customer from the list, or leave it blank.')
   c.execute("INSERT INTO stock_requests(product_id,quantity,client_id,customer_name,note,requested_by,created_at,status) VALUES (?,?,?,?,?,?,?,'Open')",
             (pid,qty,client['id'] if client else None,client['name'] if client else None,clean(f.get('note'))[:500],g.user['username'],now_iso()))
-  c.commit();c.close()
+  rid=c.execute('SELECT last_insert_rowid()').fetchone()[0];c.commit();c.close()
+  mail.stock_request_new(conn,rid,request.host_url,g.user['username'])  # v1.29: email Sales and Admins (in the background)
   flash('Request sent. It is listed on the Product Database page until it is ticked off.')
   return redirect(f'/products/{pid}')
  @app.post('/products/requests/<int:rid>/close')
@@ -211,6 +213,7 @@ def register_product_routes(app,conn,base):
   if not can_close(r):c.close();return "Only an Admin, the requester or the customer's sales rep can close this request.",403
   if r['status']=='Open':
    c.execute("UPDATE stock_requests SET status='Closed',closed_by=?,closed_at=? WHERE id=?",(g.user['username'],now_iso(),rid));c.commit()
+   mail.stock_request_closed(conn,rid,request.host_url,g.user['username'])  # v1.29: tell the requester
    flash('Request closed.')
   c.close();return redirect('/products#requests')
  @app.post('/products/<int:pid>/parts/add')

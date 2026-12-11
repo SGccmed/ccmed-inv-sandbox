@@ -15,7 +15,7 @@ The **home page** (click **CC Medical** at the top left of any page) has a big s
 - **Repairs** (wrench): **+ New repair quote** (v1.25; Admins, Sales, Technicians), Customer Repairs (RP) and Core Repairs (CR), each with its number of open tickets or cores.
 - **Reference** (file cabinet): Customers, Product Database.
 - **Shipping** (truck): the **Shipping queue**: repairs ready to ship (with a count), repairs returning from a partner (Inbound), items out on loan or rental, and placeholders for stock orders and expected arrivals until the Shipping rework.
-- **Admin** (gear, Admins only): Users, Admin Mode, Error log (v1.24).
+- **Admin** (gear, Admins only): Users, Admin Mode, Error log (v1.24), Email (v1.29), Import data (v1.27).
 - **Account** (person): who you're signed in as, Change password, Email (v1.25), View as, Sign out.
 
 **Top of the sidebar (v1.22):** the logo spans the menu's width; under it, *Inventory Workspace* and the « collapse button. When the menu is taller than the window, its thin scroll bar is on the left edge so it never covers anything.
@@ -51,6 +51,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `review.py` | The Needs Review rules (v1.24): which stock items need a person to look at them, and why |
 | `errors.py` | What staff see when something goes wrong (v1.24): the /error page, friendly "not found" pages, the Admin error log |
 | `history.py` | The stock item's Product history (newest first) and Send to repair |
+| `mail.py` | **Email** (v1.29): sending through Microsoft 365, Admin → Email (settings check, test email, sending log), stock request emails |
 | `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
 | `costs.py` | Cost adjustments (Admins): corrects a cost or quoted price with a required reason, keeps the history |
@@ -114,7 +115,7 @@ Every loan is a record (LN-00001): the customer, the sales rep, the estimate num
 
 **Excel sheets: a guided import. Nothing is saved until the last step.**
 
-1. **Overview.** Each tab is matched to what it holds, from the file name and its columns: ultrasound stock, other (non-ultrasound) stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners. Change the match, or leave a tab out. Owed cores and returns to vendors aren't imported yet (v1.29); summary tabs (Count, Analysis) are left out. Tiles show the rows that are **✓ ready**, the **⚑ check** ones (yellow: "Do you mean …?", a missing cost, an old record), the **⚑ problems** (red: left out unless fixed) and tabs with **no changes** (yellow: every row is already in the app; is it the latest file?).
+1. **Overview.** Each tab is matched to what it holds, from the file name and its columns: ultrasound stock, other (non-ultrasound) stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners. Change the match, or leave a tab out. Owed cores and returns to vendors aren't imported yet (v1.30); summary tabs (Count, Analysis) are left out. Tiles show the rows that are **✓ ready**, the **⚑ check** ones (yellow: "Do you mean …?", a missing cost, an old record), the **⚑ problems** (red: left out unless fixed) and tabs with **no changes** (yellow: every row is already in the app; is it the latest file?).
 2. **One step per tab**, in a set order (stock → cores on shelves → customers → repairs at vendors → our items at vendors → loaners) so later sheets link to what earlier ones bring in:
    - **Issues** at the top, each with its choice: **Import it** or **Leave this row out**. Red problems are left out (fix them in the sheet and upload again, or add them by hand later).
    - **Fields and a sample:** each sheet column and the field it fills, with the first rows of the sheet underneath, plus what each location value means (SOLD, LOANER, PENDING, a shelf, or keep as typed). Tick **The fields and samples look right** to go on. Column choices are remembered for the next import.
@@ -252,9 +253,19 @@ Every date is shown in Pacific time as **Oct 30, 2026**; work logs and updates a
 - **Product list**: every model with how many are **Available**, **On loan / rental** and **Sold**, filtered by search, manufacturer, type and "in stock only". The review status column is for Admins.
 - **A product's page** opens on **Stock**: the units we have, in three groups (Available, On loan / rental, Sold), each narrowed by location or serial and sorted by location, serial or newest. **Details** holds the manufacturer description, specs, OEM part numbers, compatibility and history. Admins use **Edit product** for all changes. Technicians only see what's available.
 - **Linking units to products**: each stock item is tied to its catalog product when its model matches the product's name (e.g. "GE C1-6-D REFURB" → GE C1-6-D). This happens on start-up, when items are received and when the catalog changes. The + New Inventory model box suggests catalog models, and each item's page links its product.
-- **Request this item** (on a product's page): quantity, optional customer, optional note. Requests are listed at the top of the Product Database page until someone ticks **Done**: an Admin, the person who asked, or the customer's sales rep. Recently closed requests can be shown again. (Email notifications and closing automatically when a unit is received are planned.)
+- **Request this item** (on a product's page): quantity, optional customer, optional note. Requests are listed at the top of the Product Database page until someone ticks **Done**: an Admin, the person who asked, or the customer's sales rep. Recently closed requests can be shown again. Since v1.29 a new request is **emailed** to Sales and Admins, and the person who asked gets an email when it's ticked off (see *Email*). (Closing automatically when a unit is received is planned.)
 - **Product types:** Ultrasound systems, Ultrasound probes, Parts / accessories, and since v1.27 **Patient monitoring / Other** (the non-ultrasound equipment).
 - **Suggest a new product** is for adding models or OEM part numbers to the catalog; Admins approve these in Admin Mode.
+
+## Email (since v1.29)
+
+The app sends email from one Microsoft 365 shared mailbox, through Microsoft Graph. The Microsoft side is set up once by a 365 admin (shared mailbox, app registration, send permission limited to that mailbox); the app's settings are Render environment variables (below).
+
+- **Admin → Email** (Admins, SuperAdmins): which settings are set (the `client secret` is never shown), when the secret expires, **Send a test email** (if it fails, Microsoft's reason is shown with a plain-language hint), who gets notification emails, and a **sending log** of everything sent, failed or skipped.
+- **What's emailed so far:** Request this item (to Sales, Admin and SuperAdmin accounts with an email) and its closing (to the person who asked). Emails are sent in the background, so a slow or failed send never holds up or breaks the page.
+- **Staging guard:** unless `CCM_MAIL_MODE` is `live`, every subject starts with `[STAGING]` and email only goes to addresses that belong to active staff accounts, so a demo customer can never be emailed. The sandbox stays in staging mode.
+- **Staff emails** come from each account (Users page, or Email in the account menu).
+- **Secret expiry:** with `CCM_MAIL_SECRET_EXPIRES` set, Admins get a red Home tile 30 days before the secret runs out. Make a new `client secret` in Entra and update Render before then, or email stops.
 
 ## Search
 
@@ -354,11 +365,14 @@ A SuperAdmin can download the whole database from **Product Database → Admin M
 | `CCM_DB_PATH` | Where the database file lives (default: `inventory.db` next to `app.py`) |
 | `CCM_INITIAL_ADMIN_USER` / `CCM_INITIAL_ADMIN_PASSWORD` | Creates a first SuperAdmin when the site has no users |
 | `CCM_SALESFORCE_URL` | Your Salesforce address, e.g. `https://yourcompany.lightning.force.com`; adds *Open in Salesforce* links on customer pages |
+| `CCM_MAIL_TENANT_ID`, `CCM_MAIL_CLIENT_ID`, `CCM_MAIL_CLIENT_SECRET`, `CCM_MAIL_FROM` | Email through Microsoft 365 (v1.29): the `Directory (tenant) ID`, `Application (client) ID`, `client secret` and the shared mailbox address. All four are needed; set them in Render only |
+| `CCM_MAIL_SECRET_EXPIRES` | The `client secret`'s expiry date (`YYYY-MM-DD`), so Admins are warned 30 days ahead |
+| `CCM_MAIL_MODE` | `staging` (default: `[STAGING]` subjects, staff addresses only) or `live` (the real site) |
 | `CCM_SECURE_COOKIES` | `1` (default) sends login cookies only over HTTPS. `python app.py` turns this off for local use |
 
 ## What stays off GitHub
 
-The repo is public, so `.gitignore` keeps out the database (`*.db`), the secret key, the staff accounts file, and all spreadsheets (`.xlsx`, `.xls`, `.csv`).
+The repo is public, so `.gitignore` keeps out the database (`*.db`), the secret key, the staff accounts file, all spreadsheets (`.xlsx`, `.xls`, `.csv`) and the pre-import snapshots (`backups/`). Email settings live only in Render.
 
 ## Later: moving to a paid plan
 
