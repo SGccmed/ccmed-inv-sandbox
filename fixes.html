@@ -1,0 +1,202 @@
+<style>
+  .fx-banner {
+    background: #fdecec;
+    border: 2px solid #c0392b;
+    color: #7a1f1f;
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin: 0 0 14px;
+  }
+  .fx-banner b {
+    color: #a12a1f;
+  }
+  details.fx-box {
+    border: 1px solid #e3d6d6;
+    border-radius: 10px;
+    background: #fffafa;
+    padding: 10px 14px;
+    margin: 0 0 14px;
+  }
+  details.fx-box > summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: #8a3b3b;
+  }
+  .fx-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 4px 16px;
+    margin-top: 8px;
+  }
+  .fx-grid .wide {
+    grid-column: 1 / -1;
+  }
+  .fx-grid label {
+    display: block;
+  }
+  .fx-grid input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .fx-grid button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .fx-part {
+    border-top: 1px solid #eee2e2;
+    margin-top: 12px;
+    padding-top: 10px;
+  }
+  .fx-part h3 {
+    margin: 0 0 4px;
+    font-size: 15px;
+  }
+  .fx-danger {
+    background: #b03a2e !important;
+    color: #ffffff !important;
+  }
+  .fx-ro {
+    background: #f1f3f5;
+    color: #6b7c8c;
+  }
+  .fx-log {
+    font-size: 13px;
+    color: #5d6b78;
+    margin: 4px 0 0;
+    padding-left: 18px;
+  }
+</style>
+
+{% if mode == 'banner' or (mode == 'box' and voided) %}
+  <div class="fx-banner" id="voided">
+    <b>Voided</b> — this {{ k.label }} was voided{% if r.voided_by %} by {{ r.voided_by }}{% endif %}
+    {% if r.voided_at %}on {{ r.voided_at|daytime }}{% endif %}.
+    Reason: {{ r.void_reason or '—' }}.
+    It's hidden from lists, counts and search, and can't be changed until an Admin un-voids it.
+  </div>
+{% endif %}
+
+{% if mode == 'box' %}
+  <details class="fx-box" id="fix" {% if voided %}open{% endif %}>
+    <summary>{% if voided %}Un-void or delete{% elif kind == 'unit' and can('stock_edit') %}Fix a mistake: edit details{% if can('record_void') %} or void{% endif %}{% else %}Fix a mistake: void{% endif %}</summary>
+
+    {% if kind == 'unit' and not voided and can('stock_edit') %}
+      <div class="fx-part">
+        <h3>Edit details</h3>
+        <p class="muted" style="margin:0">Corrects what was typed at receiving. Every change is kept in the Product history with your reason.
+          {% if not can_lists %}Manufacturer and model come from lists: ask an Admin to change those.{% endif %}
+          Location changes go through Transfer; cost through Adjust cost.</p>
+        <form method="post" action="/unit/{{ r.id }}/edit" class="fx-grid">
+          {% for col, label, needs_lists in fields %}
+            {% if needs_lists and not can_lists %}
+              <div><label>{{ label }} <span class="muted">(Admin)</span></label><input value="{{ r[col] or '' }}" readonly class="fx-ro" tabindex="-1"></div>
+            {% elif col == 'manufacturer' %}
+              <div><label>{{ label }}</label><input name="manufacturer" value="{{ r.manufacturer or '' }}" data-combo="dl-manufacturers" data-strict data-current="{{ r.manufacturer or '' }}" autocomplete="off"></div>
+            {% elif col == 'product_raw' %}
+              <div><label>{{ label }}</label><input name="product_raw" value="{{ r.product_raw or '' }}" data-combo="dl-products" data-catalog-note autocomplete="off" required>
+                <input type="hidden" name="product_id" value="{{ r.product_id or '' }}"></div>
+            {% elif col == 'notes' %}
+              <div class="wide"><label>{{ label }}</label><input name="notes" value="{{ r.notes or '' }}" maxlength="2000"></div>
+            {% else %}
+              <div><label>{{ label }}</label><input name="{{ col }}" value="{{ r[col] or '' }}" maxlength="200" autocomplete="off"></div>
+            {% endif %}
+          {% endfor %}
+          <div class="wide"><label>Reason for the change</label><input name="reason" required maxlength="500" placeholder="e.g. serial mistyped at receiving"></div>
+          <button>Save changes</button>
+        </form>
+        {% if can_lists %}
+          <datalist id="dl-products">
+            {% for p in product_options() %}
+              <option value="{{ p.model }}" data-id="{{ p.id }}" data-name="{{ p.display_name }}" data-mfr="{{ p.manufacturer or '' }}" data-type="{{ p.type }}">
+            {% endfor %}
+          </datalist>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% if can('record_void') %}
+      {% if not voided %}
+        <div class="fx-part">
+          <h3>Void this {{ k.label }}</h3>
+          {% if busy %}
+            <p class="muted" style="margin:0">Can't be voided while it has {{ busy|join(', ') }}. Close or move those first.</p>
+          {% else %}
+            <p class="muted" style="margin:0">For a record entered by mistake. It keeps its data and still opens by link, but drops out of lists, counts and search. An Admin can un-void it.</p>
+            <form method="post" action="/void/{{ kind }}/{{ r.id }}" class="fx-grid">
+              <div class="wide"><label>Reason</label><input name="reason" required maxlength="500" placeholder="e.g. entered twice, see CC-…"></div>
+              <button class="fx-danger">Void {{ r._code }}</button>
+            </form>
+          {% endif %}
+        </div>
+      {% else %}
+        <div class="fx-part">
+          <h3>Un-void</h3>
+          <form method="post" action="/unvoid/{{ kind }}/{{ r.id }}" class="fx-grid">
+            <div class="wide"><label>Reason</label><input name="reason" required maxlength="500"></div>
+            <button class="secondary">Un-void {{ r._code }}</button>
+          </form>
+        </div>
+        {% if can('record_delete') %}
+          <div class="fx-part">
+            <h3>Delete permanently (SuperAdmin)</h3>
+            {% if refs %}
+              <p class="muted" style="margin:0">Can't be deleted while other records point at it: {{ refs[:8]|join(', ') }}{% if refs|length > 8 %}…{% endif %}.</p>
+            {% else %}
+              <p class="muted" style="margin:0">This can't be undone. A copy of the record is kept in the delete log (Admin → Voided records).</p>
+              <form method="post" action="/delete/{{ kind }}/{{ r.id }}" class="fx-grid">
+                <div class="wide"><label>Type <b>{{ r._code }}</b> to confirm</label><input name="confirm_code" required autocomplete="off"></div>
+                <button class="fx-danger">Delete {{ r._code }} permanently</button>
+              </form>
+            {% endif %}
+          </div>
+        {% endif %}
+      {% endif %}
+    {% endif %}
+
+    {% set fx = changes|rejectattr('action', 'equalto', 'edit')|list %}
+    {% if fx %}
+      <ul class="fx-log">
+        {% for x in fx %}
+          <li>{{ {'void': 'Voided', 'unvoid': 'Un-voided'}.get(x.action, x.action) }} by {{ x.actor }} · {{ x.at|daytime }}{% if x.reason %} · {{ x.reason }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </details>
+  <script>
+    if (location.hash === '#fix') {
+      document.getElementById('fix').open = true;
+    }
+  </script>
+{% endif %}
+
+{% if mode == 'admin' %}
+  <h1 style="margin-bottom:4px">Voided records</h1>
+  <p class="muted" style="margin:0 0 14px">Records voided by mistake-fixes: hidden from lists, counts and search. Open one to un-void it{% if can('record_delete') %} or delete it permanently{% endif %}.</p>
+  {% for kind, k, rows in groups %}
+    <div class="panel" style="padding:0;overflow:hidden;margin-bottom:14px">
+      <div class="tablewrap">
+        <table>
+          <tr><th style="width:22%">{{ k.label|capitalize }}s ({{ rows|length }})</th><th>Voided</th><th>By</th><th>Reason</th></tr>
+          {% for x in rows %}
+            <tr><td><a href="{{ k.url.format(id=x.id) }}"><b>{{ x.code }}</b></a></td><td style="white-space:nowrap">{{ x.voided_at|daytime }}</td><td>{{ x.voided_by }}</td><td>{{ x.void_reason }}</td></tr>
+          {% else %}
+            <tr><td colspan="4" class="muted">None voided.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+  {% endfor %}
+  <h2 style="font-size:18px">Delete log</h2>
+  <div class="panel" style="padding:0;overflow:hidden">
+    <div class="tablewrap">
+      <table>
+        <tr><th>Record</th><th>Kind</th><th>Deleted</th><th>By</th><th>Why it was voided</th></tr>
+        {% for d in deleted %}
+          <tr><td><b>{{ d.code }}</b></td><td>{{ d.kind }}</td><td style="white-space:nowrap">{{ d.at|daytime }}</td><td>{{ d.actor }}</td><td>{{ d.reason or '—' }}</td></tr>
+        {% else %}
+          <tr><td colspan="5" class="muted">Nothing deleted.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+{% endif %}

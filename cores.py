@@ -32,8 +32,9 @@ STAGES = {
                                                   "added to its cost; this ticket can't be changed."},
     'Archived': {'hold': False, 'guide': "Archived when the old sheets were imported: it was still open after more than 6 months. "
                                          "This ticket can't be changed."},                                   # v1.27
+    'Voided': {'hold': False, 'guide': "Voided: entered by mistake. Hidden from lists and search; an Admin can un-void it."},  # v1.32
 }
-CLOSED_STAGES = ('Converted to Stock', 'Returned to Stock', 'Archived')   # v1.15 Returned to Stock; v1.27 Archived (stale at import)
+CLOSED_STAGES = ('Converted to Stock', 'Returned to Stock', 'Archived', 'Voided')   # v1.32 Voided (fixes.py)
 WORK_STAGES = [s for s in STAGES if s not in CLOSED_STAGES]      # statuses a tech can set
 OLD_STAGES = {'QC': 'In Repair'}                                 # before v1.07
 
@@ -128,6 +129,8 @@ def register_core_routes(app, conn, base_dir, inventory_code_maker, norm):
             where, args = ' WHERE c.stage=?', [stage]
         elif stage != 'all':
             where = " WHERE c.stage NOT IN (" + ",".join("'%s'" % s for s in CLOSED_STAGES) + ")"
+        else:
+            where = " WHERE c.stage<>'Voided'"
         sort = dict(CORE_SORT)
         if not can('view_cost'):
             sort.pop('cost')

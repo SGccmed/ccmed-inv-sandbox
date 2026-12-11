@@ -99,6 +99,10 @@ PERMISSIONS = {
     "import_data":    {_SA, _A},              # v1.27: Admin → Import data (old Excel sheets, preview first; importer.py)
     "loaner_manage":  {_SA, _A, _S, _SH},     # v1.27: loan an item out, edit a loan, mark it returned (loaners.py)
     "owed_manage":    {_SA, _A, _S, _SH},     # v1.31: owed cores, cores owed to vendors, returns to vendors (owed.py)
+    "stock_edit":     {_SA, _A, _SH},         # v1.32: edit a stock item's typed details (serial, DOM, condition, notes) with a reason
+    "stock_edit_lists": {_SA, _A},            # v1.32: ...and its list fields (manufacturer, model / catalog product)
+    "record_void":    {_SA, _A},              # v1.32: void / un-void stock items, cores, repair tickets, customers; Voided records page
+    "record_delete":  {_SA},                  # v1.32: permanently delete a voided record (fixes.py)
 }
 
 
@@ -384,6 +388,9 @@ ENDPOINT_PERMISSIONS = {
     ("owed_close", "*"): "owed_manage", ("owed_reopen", "*"): "owed_manage",
     ("vendor_list", "*"): "owed_manage", ("vendor_new", "*"): "owed_manage", ("vendor_detail", "*"): "owed_manage",
     ("vendor_edit", "*"): "owed_manage", ("vendor_status", "*"): "owed_manage",
+    # v1.32: fixing mistakes (fixes.py)
+    ("unit_edit", "*"): "stock_edit", ("void_record", "*"): "record_void", ("unvoid", "*"): "record_void",
+    ("delete_record", "*"): "record_delete", ("voided_page", "*"): "record_void",
 }
 
 def register_auth(app, conn):

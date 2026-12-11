@@ -240,6 +240,7 @@ def index():
  if view=='Active':where.append("status IN ('Active','Rental')" if open_all else "status='Active'")
  elif view=='Needs review':where.append(review.NEEDS_REVIEW_SQL)  # v1.24: status, or any problem the review rules found
  elif view!='All':where.append('status=?');params.append(view)
+ if view!='Voided':where.append("status<>'Voided'")  # v1.32: voided items only on Admin → Voided records
  if not open_all:where.append("status NOT IN ('Sold archive','On loan','Rental')")
  if q:where.append('(product_raw LIKE ? OR serial LIKE ? OR notes LIKE ? OR location_raw LIKE ? OR inventory_code LIKE ?)');params.extend(['%'+q+'%']*5)
  clause=' WHERE '+' AND '.join(where) if where else ''
@@ -248,7 +249,7 @@ def index():
  order=formatting.order_by(sort,'id')
  stats=c.execute('SELECT COUNT(*) n,COUNT(cost) priced,COALESCE(SUM(cost),0) val FROM units'+clause,params).fetchone()
  overview={r['status']:r['n'] for r in c.execute('SELECT status, COUNT(*) n FROM units GROUP BY status') if open_all or r['status'] not in HIDDEN_STATUSES}
- all_count=sum(overview.values())
+ overview.pop('Voided',None);all_count=sum(overview.values())
  overview['Needs review']=c.execute('SELECT COUNT(*) FROM units WHERE '+review.NEEDS_REVIEW_SQL+('' if open_all else " AND status NOT IN ('Sold archive','On loan','Rental')")).fetchone()[0]
  rows=c.execute('SELECT * FROM units'+clause+' ORDER BY '+order+', id LIMIT 300 OFFSET ?',params+[(page-1)*300]).fetchall();c.close()
  return render_template_string(TEMPLATE,view=view,q=q,page=page,total=stats['n'],priced=stats['priced'],value=stats['val'],units=rows,unit=None,overview=overview,all_count=all_count,
@@ -379,7 +380,7 @@ def sidebar_helpers():
    n={r[0]:r[1] for r in c.execute('SELECT status,COUNT(*) FROM units GROUP BY status')}
    n['Needs review']=c.execute('SELECT COUNT(*) FROM units WHERE '+review.NEEDS_REVIEW_SQL).fetchone()[0]  # v1.24
    n['repairs']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage<>'Closed'").fetchone()[0]
-   n['cores']=c.execute("SELECT COUNT(*) FROM core_items WHERE stage NOT IN ('Converted to Stock','Returned to Stock','Archived')").fetchone()[0]
+   n['cores']=c.execute("SELECT COUNT(*) FROM core_items WHERE stage NOT IN ('Converted to Stock','Returned to Stock','Archived','Voided')").fetchone()[0]
    n['ship']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage='Ready to Ship'").fetchone()[0]
    n['loans']=c.execute("SELECT COUNT(*) FROM loaners WHERE status='Open'").fetchone()[0]  # v1.27: open loan records
    n.update(owed.counts(c))  # v1.31: open owed cores (and how many past due), open vendor records
@@ -412,6 +413,8 @@ import mail  # v1.29: email through Microsoft 365 (mail.py), Admin → Email
 mail.register_mail_routes(app,conn)
 import owed  # v1.31: owed cores, cores owed to vendors, returns to vendors (owed.py)
 owed.register_owed_routes(app,conn,BASE,new_inventory_code)
+import fixes  # v1.32: edit stock items, void / un-void, permanent delete (fixes.py)
+fixes.register_fix_routes(app,conn,BASE)
 
 def init_db():
  c=conn()
@@ -419,6 +422,7 @@ def init_db():
  loaners.ensure_loaner_schema(c);importer.ensure_import_schema(c)  # v1.27
  mail.ensure_mail_schema(c)  # v1.29
  owed.ensure_owed_schema(c)  # v1.31
+ fixes.ensure_fix_schema(c)  # v1.32
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.

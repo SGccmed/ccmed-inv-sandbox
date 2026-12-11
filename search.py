@@ -31,8 +31,8 @@ def run_search(c, q, limit=PER_GROUP):
         rows = c.execute(f"""
             SELECT c.*, (SELECT COUNT(*) FROM customer_repairs r WHERE r.client_id=c.id AND r.stage<>'Closed') open_rmas
             FROM clients c
-            WHERE c.name LIKE ? OR c.client_code LIKE ? OR {nospace.format('c.salesforce_id')} LIKE ?
-               OR c.phone LIKE ? OR c.email LIKE ?
+            WHERE c.voided_at IS NULL AND (c.name LIKE ? OR c.client_code LIKE ? OR {nospace.format('c.salesforce_id')} LIKE ?
+               OR c.phone LIKE ? OR c.email LIKE ?)
             ORDER BY c.name LIMIT ?""", (like, like, key_like, like, like, limit)).fetchall()
         for r in rows:
             sub = ' · '.join(x for x in [r['client_code'], r['status'], f"rep: {r['account_owner']}" if r['account_owner'] else '',
@@ -42,8 +42,8 @@ def run_search(c, q, limit=PER_GROUP):
 
     rows = c.execute(f"""
         SELECT * FROM customer_repairs
-        WHERE inventory_code LIKE ? OR rma LIKE ? OR {nospace.format('serial')} LIKE ? OR customer LIKE ?
-           OR model LIKE ? OR manufacturer LIKE ? OR part_number LIKE ?
+        WHERE voided_at IS NULL AND (inventory_code LIKE ? OR rma LIKE ? OR {nospace.format('serial')} LIKE ? OR customer LIKE ?
+           OR model LIKE ? OR manufacturer LIKE ? OR part_number LIKE ?)
         ORDER BY CASE WHEN stage='Closed' THEN 1 ELSE 0 END, id DESC LIMIT ?""",
                      (like, like, key_like, like, like, like, like, limit)).fetchall()
     for r in rows:
@@ -56,7 +56,7 @@ def run_search(c, q, limit=PER_GROUP):
     hide = '' if can('restricted_stock') else " AND status NOT IN ('Sold archive','On loan','Rental')"
     rows = c.execute(f"""
         SELECT * FROM units
-        WHERE (inventory_code LIKE ? OR {nospace.format('serial')} LIKE ? OR product_raw LIKE ? OR physical_location LIKE ?){hide}
+        WHERE (inventory_code LIKE ? OR {nospace.format('serial')} LIKE ? OR product_raw LIKE ? OR physical_location LIKE ?) AND voided_at IS NULL{hide}
         ORDER BY CASE WHEN status='Active' THEN 0 ELSE 1 END, id DESC LIMIT ?""",
                      (like, key_like, like, like, limit)).fetchall()
     for r in rows:
@@ -67,7 +67,7 @@ def run_search(c, q, limit=PER_GROUP):
 
     rows = c.execute(f"""
         SELECT * FROM core_items
-        WHERE inventory_code LIKE ? OR {nospace.format('serial')} LIKE ? OR product_raw LIKE ?
+        WHERE voided_at IS NULL AND (inventory_code LIKE ? OR {nospace.format('serial')} LIKE ? OR product_raw LIKE ?)
         ORDER BY id DESC LIMIT ?""", (like, key_like, like, limit)).fetchall()
     for r in rows:
         label = f"{r['inventory_code']} · {r['product_raw']}"

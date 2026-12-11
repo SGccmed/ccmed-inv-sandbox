@@ -22,7 +22,7 @@ from auth import can
 NEW_COLUMNS = [('units', 'received_by', 'TEXT'), ('core_items', 'source_unit_id', 'INTEGER'),
                ('core_items', 'received_by', 'TEXT'), ('movements', 'actor', 'TEXT'),
                ('receiving_batches', 'created_by', 'TEXT')]
-CLOSED_CORE_STAGES = ('Converted to Stock', 'Returned to Stock', 'Archived')
+CLOSED_CORE_STAGES = ('Converted to Stock', 'Returned to Stock', 'Archived', 'Voided')
 
 
 def ensure_history_schema(c):
@@ -173,6 +173,16 @@ def timeline(c, unit, rel):
     # Cost changes (repair costs added on return show here too)
     for a in c.execute('SELECT * FROM cost_adjustments WHERE page=? ORDER BY at', (f"/unit/{unit['id']}",)):
         add(a['at'], f"Cost {money(a['old_value'])} → {money(a['new_value'])} by {who(a['actor'])}", a['reason'], cost=True, rank=3)
+
+    # v1.32: edits after receiving, void / un-void (fixes.py)
+    labels = {'void': 'Voided', 'unvoid': 'Un-voided'}
+    for x in c.execute("SELECT * FROM record_changes WHERE kind='unit' AND record_id=? ORDER BY at, id", (unit['id'],)):
+        if x['action'] == 'edit':
+            long = x['field'] == 'Notes'
+            add(x['at'], f"{x['field']} changed" + ('' if long else f": {x['old_value'] or '—'} → {x['new_value'] or '—'}") + f" by {who(x['actor'])}",
+                'Reason: ' + (x['reason'] or '—') + (f" · was: {x['old_value'] or '—'}" if long else ''), rank=3)
+        else:
+            add(x['at'], f"{labels.get(x['action'], x['action'])} by {who(x['actor'])}", 'Reason: ' + (x['reason'] or '—'), rank=3)
 
     # The old "repair record" box (before v1.15)
     for r in c.execute('SELECT * FROM repair_orders WHERE unit_id=? ORDER BY id', (unit['id'],)):

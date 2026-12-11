@@ -979,6 +979,8 @@
               <a href="/repairs">← Back to the queue</a>
             </div>
 
+            {{ fix_box('repair', r) }}
+
             {# v1.23: the ticket and its eval report are two tabs #}
             <div class="tabs">
               <a href="/repairs/{{r.id}}" class="on">Ticket</a>

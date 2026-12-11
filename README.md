@@ -54,6 +54,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `mail.py` | **Email** (v1.29): sending through Microsoft 365, Admin → Email (settings check, test email, sending log), stock request emails |
 | `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
+| `fixes.py`, `fixes.html` | **Fixing mistakes** (v1.32): edit a stock item after receiving, void / un-void records, permanent delete, Voided records page |
 | `owed.py`, `owed.html` | **Owed cores** and **Vendor returns** (v1.31): owed core records with staff reminder emails, cores owed to vendors, returns to vendors for credit |
 | `costs.py` | Cost adjustments (Admins): corrects a cost or quoted price with a required reason, keeps the history |
 | `cores.py` | Core repairs: ticket updates, statuses, costs, converting to stock |
@@ -89,6 +90,7 @@ Each account has one or more roles. The full rules are in `PERMISSIONS` in `auth
 - **Admin**: all inventory, customers, catalog and settings, linking customers to Salesforce, restoring the database (data only; accounts are kept). Manages Sales, Shipping and Technician accounts.
 - Admins and SuperAdmins also run **Import data** (v1.27).
 - Admins, SuperAdmins, Sales and Shipping see and edit **Owed cores** and **Vendor returns** (v1.31); technicians don't.
+- Fixing mistakes (v1.32): Admins, SuperAdmins and Shipping edit a stock item's typed details (serial, DOM, condition, notes); only Admins and SuperAdmins change its list fields (manufacturer, model) and void or un-void records; only SuperAdmins delete permanently.
 - **Sales**: customers, repair tickets, repair pricing and approvals, inventory lookups and purchase costs; writes repair reports while they're drafts and fills in the quote (v1.25).
 - **Shipping**: receiving, shelf moves, repair tickets, shipping repairs back (Ready to Ship to Shipped) and closing them once shipped.
 - **Technician**: repair evaluation and repair work, ticket updates on repairs and cores (can enter parts costs but not see amounts), shelf moves, opening their own repair tickets (assigned to themselves). Can read the Product Database, Active and All lists, but has no Sold, Loaners or Rental lists; a single record still opens from search results or a serial alert. On a repair ticket a technician edits eval findings, location, assignment and updates; serial, model, part number, manufacturer, customer and RMA corrections are for Shipping, Sales or Admin. No costs or prices.
@@ -118,6 +120,15 @@ Three trackers that replace the old owed-cores and returns sheets, in the sideba
 - **Mark received** when the core arrives; Admins and Shipping can open a core repair ticket (Needs Repair) for it at the same time. **Close without the core** needs a reason (e.g. the customer paid for it). Either can be reopened with a reason.
 - **Vendor returns** has two tabs. **Cores owed to vendors** (VO-00001): we owe a vendor our old core; Open → **Mark shipped** (tracking # required) → Closed. **Returns to vendors** (VR-00001): parts or probes sent back for credit; Open → Mark shipped → **Mark credited** (credit memo # required) or Close without credit. Either can link to one of our stock items or cores by its CC- or CR- code.
 - Records brought in from the old sheets keep the sheet's details; one still open after more than 6 months comes in as **Archived**.
+
+## Fixing mistakes (since v1.32)
+
+Each stock item, core, repair ticket and customer page has a **Fix a mistake** box (only for the roles below).
+
+- **Edit a stock item after receiving:** Admins, SuperAdmins and Shipping correct what was typed at receiving: serial, DOM, condition and notes. Manufacturer and model come from the lists, so only Admins and SuperAdmins can change those (Shipping sees them greyed out). A reason is always required, and every change shows in the item's **Product history** ("Serial changed: A → B by …, Reason: …"). Location still changes through Transfer, cost through Adjust cost.
+- **Void** (Admins, SuperAdmins), for a record entered by mistake: a reason is required. The record keeps its data and still opens by link, with a red **Voided** banner, but it drops out of lists, counts and search, can't be picked (a voided customer isn't in the customer boxes), and nothing on it can be changed. Voiding is refused while the record is in use: a customer with open repairs, open loans, open owed cores or open stock requests; a stock item on an open loan or in repair. **Un-void** (with a reason) puts it back exactly as it was.
+- **Delete permanently** (SuperAdmins only): only a voided record, after typing its code (e.g. `CC-120126-004`); refused while other records point at it (a loan, a core, a repair ticket, a report…). Its own moves, log lines and contacts go with it. A copy is kept in the delete log.
+- **Admin → Voided records** lists everything voided (open one to un-void it) and the delete log.
 
 ## Import data (since v1.27; guided import since v1.28)
 

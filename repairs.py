@@ -485,7 +485,7 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
         if stage in STAGES:
             where.append('r.stage=?'); args.append(stage)
         elif queue == 'closed':
-            where.append("r.stage='Closed'")
+            where.append("r.stage='Closed' AND r.voided_at IS NULL")   # v1.32: voided tickets only on Admin → Voided records
         else:
             where.append("r.stage<>'Closed'")
             if queue in TEAMS:

@@ -48,7 +48,7 @@ def problems(u, products, dups):
     """Why this stock item needs a look (empty list = nothing)."""
     status = str(u['status'] or '').strip()
     loc = str(u['physical_location'] or '').strip()
-    if status == 'Pending review':
+    if status in ('Pending review', 'Voided'):      # v1.32: voided items aren't reviewed
         return []
     if status == 'Sold archive':
         return [f'Sold, but its location is still {loc}'] if loc else []

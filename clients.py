@@ -136,8 +136,8 @@ def resolve_client(c, text):
         return None
     m = re.match(r'^(CL-\d+)', text, re.I)
     if m:
-        return c.execute('SELECT * FROM clients WHERE client_code=? COLLATE NOCASE', (m.group(1),)).fetchone()
-    rows = c.execute('SELECT * FROM clients WHERE name=? COLLATE NOCASE', (text,)).fetchall()
+        return c.execute('SELECT * FROM clients WHERE client_code=? COLLATE NOCASE AND voided_at IS NULL', (m.group(1),)).fetchone()
+    rows = c.execute('SELECT * FROM clients WHERE name=? COLLATE NOCASE AND voided_at IS NULL', (text,)).fetchall()
     return rows[0] if len(rows) == 1 else None
 
 
@@ -233,6 +233,7 @@ FORM_PAGE = '''<p><a href="{{'/clients/'~c.id if c else '/clients'}}">← {{'Bac
 DETAIL_PAGE = '''<p><a href="/clients">← Customers</a></p>
 <div class="toolbar" style="justify-content:space-between"><div><h1>{{c.name}}</h1><div class="muted">{{c.client_code}} · {{c.account_type or 'No type'}} · <span class="pill {{c.status}}">{{c.status}}</span>{% if c.account_owner %} · Owner: {{c.account_owner}}{% endif %}</div></div>
 <div class="toolbar">{% if can('client_edit') %}<a class="btn secondary" href="/clients/{{c.id}}/edit">Edit customer</a>{% endif %}{% if can('rma_create') %}<a class="btn" href="/repairs/new?client={{c.client_code|urlencode}}">+ New RMA</a>{% endif %}</div></div>
+{{ fix_box('customer', c) }}
 <div class="cards"><div class="card"><span>Open repairs</span><strong>{{kpi.open}}</strong></div><div class="card"><span>Total repairs</span><strong>{{kpi.total}}</strong></div><div class="card"><span>Avg. repair turnaround</span><strong>{{kpi.avg_days if kpi.avg_days is not none else '—'}}{% if kpi.avg_days is not none %} <small>days</small>{% endif %}</strong></div><div class="card"><span>Contacts</span><strong>{{contacts|length}}</strong></div><div class="card"><span>Customer since</span><strong style="font-size:17px">{{c.created_at|day}}</strong></div></div>
 <nav class="tabs"><a href="#overview" class="on">Overview</a><a href="#contacts">Contacts ({{contacts|length}})</a><a href="#repairs">Repairs ({{repairs|length}})</a><a href="#loaners">Loaners ({{loans|length}})</a><a href="#sales">Sales</a><a href="#history">Full history ({{timeline|length}})</a></nav>
 
@@ -282,7 +283,7 @@ def register_client_routes(app, conn):
         def client_options():
             c = conn()
             try:
-                return c.execute("SELECT id,client_code,name FROM clients WHERE status<>'Inactive' ORDER BY name").fetchall()
+                return c.execute("SELECT id,client_code,name FROM clients WHERE status NOT IN ('Inactive','Voided') ORDER BY name").fetchall()
             finally:
                 c.close()
         return {'client_options': client_options}
@@ -296,7 +297,7 @@ def register_client_routes(app, conn):
         try:
             names = {r['username']: (r['full_name'] or r['username']) for r in c.execute('SELECT username, full_name FROM users')}
             rows = c.execute("SELECT client_code, name, account_owner, salesforce_id FROM clients "
-                             "WHERE status<>'Inactive' ORDER BY name COLLATE NOCASE").fetchall()
+                             "WHERE status NOT IN ('Inactive','Voided') ORDER BY name COLLATE NOCASE").fetchall()
         finally:
             c.close()
         code = re.match(r'^(CL-\d+)', q, re.I)
@@ -328,6 +329,8 @@ def register_client_routes(app, conn):
             where.append('c.account_type=?'); args.append(typ)
         if status:
             where.append('c.status=?'); args.append(status)
+        if status != 'Voided':
+            where.append('c.voided_at IS NULL')     # v1.32: voided customers only on Admin → Voided records
         if owner:
             where.append('c.account_owner=?'); args.append(owner)
         sql = '''SELECT c.*, (SELECT name FROM client_contacts p WHERE p.client_id=c.id AND p.active=1 ORDER BY is_primary DESC,id LIMIT 1) contact,

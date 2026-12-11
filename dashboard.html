@@ -539,6 +539,7 @@
                   </ul>
                 </div>
               {% endif %}
+              {{ fix_box('unit', unit) }}
               <dl>
                 {% for label,val in [('Inventory Code',unit.inventory_code),
                     ('Product / Module',unit.product_raw),
