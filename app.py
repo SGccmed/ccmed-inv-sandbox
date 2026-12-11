@@ -131,22 +131,32 @@ def entry_row(f):
 
 @app.route('/inventory/new',methods=['GET','POST'])
 def inventory_new():
- if request.method=='GET':return render_template_string(ENTRY_TEMPLATE,today=date.today().isoformat())
+ if request.method=='GET':
+  # v1.35: ?arrival=<id> fills the form from an expected arrival (inbound.py)
+  aid=request.args.get('arrival',type=int)
+  if aid:
+   c=conn();a,rows=inbound.prefill_rows(c,aid);c.close()
+   if a is None:flash('That expected arrival is already received or cancelled.');return redirect('/shipping?tab=inbound')
+   if not rows:flash('Nothing left to receive on '+a['code']+'.');return redirect(f'/shipping/arrivals/{aid}')
+   return render_template_string(ENTRY_TEMPLATE,today=date.today().isoformat(),rows_back=rows,arrival=a)
+  return render_template_string(ENTRY_TEMPLATE,today=date.today().isoformat())
  # Multiple-row entry is atomic: invalid rows do not result in partial receiving.
  # v1.14: a problem sends the whole form back with everything typed (and the row to fix outlined), not an error page.
  f=request.form;fields=('type','manufacturer','product','serial','location','cost','condition','notes','customer','rma','technician','received_date')
  length=max((len(f.getlist(k+'[]')) for k in fields),default=0)
- pids=f.getlist('product_id[]');posted=[]
+ pids=f.getlist('product_id[]');alines=f.getlist('arrival_line[]');posted=[]
  for i in range(length):
   row={k:(f.getlist(k+'[]')[i].strip() if i<len(f.getlist(k+'[]')) else '') for k in fields}
   if not any(row.values()):continue
   row['product_id']=pids[i].strip() if i<len(pids) else ''
+  row['arrival_line']=alines[i].strip() if i<len(alines) else ''   # v1.35: the expected-arrival line this row receives
   posted.append(row)
  c=conn();ensure_entry_schema(c)
+ aid=f.get('arrival_id',type=int);arrival=c.execute('SELECT * FROM arrivals WHERE id=?',(aid,)).fetchone() if aid else None
  def back(n,message):
   c.close()
   return render_template_string(ENTRY_TEMPLATE,today=date.today().isoformat(),rows_back=[dict(r) for r in posted],error_row=n,
-   error=(f'Item {n}: ' if n else '')+message),400
+   error=(f'Item {n}: ' if n else '')+message,arrival=arrival),400
  rows=[];match=product_matcher(c)
  for n,row in enumerate(posted,1):
   row=dict(row)
@@ -213,6 +223,9 @@ def inventory_new():
      fields={'manufacturer':row['manufacturer'],'model':row['product'],'serial':row['serial'],'location':row['location'],'notes':row['notes']},
      assigned_to=row['technician'],note='Received through New Inventory')
   link_units(c)      # tie new stock items to their catalog product (see product_database.py)
+  if arrival is not None and arrival['status'] in inbound.OPEN:   # v1.35: tick the units off the expected arrival
+   done=inbound.mark_received(c,arrival['id'],[(int(r['arrival_line']),code) for r,code in zip(rows,codes) if r.get('arrival_line','').isdigit()])
+   if done:flash(f"{arrival['code']}: {done.lower()}")
   c.commit()
  except (sqlite3.Error,ValueError) as e:
   c.rollback()
@@ -415,6 +428,8 @@ import owed  # v1.31: owed cores, cores owed to vendors, returns to vendors (owe
 owed.register_owed_routes(app,conn,BASE,new_inventory_code)
 import fixes  # v1.32: edit stock items, void / un-void, permanent delete (fixes.py)
 fixes.register_fix_routes(app,conn,BASE)
+import inbound  # v1.35: expected arrivals, Shipping → Inbound (inbound.py)
+inbound.register_inbound_routes(app,conn,BASE)
 import signin  # v1.33: password reset (email or Admin with a typed phrase), two-step sign-in for Admins (signin.py)
 signin.register_signin_routes(app,conn)
 import prefs  # v1.34: per-person stage boxes and columns on the repair lists (prefs.py)
@@ -429,6 +444,7 @@ def init_db():
  fixes.ensure_fix_schema(c)  # v1.32
  signin.ensure_signin_schema(c)  # v1.33
  prefs.ensure_prefs_schema(c)  # v1.34
+ inbound.ensure_inbound_schema(c)  # v1.35
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.

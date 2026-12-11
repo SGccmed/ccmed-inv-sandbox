@@ -91,7 +91,10 @@ check(stage_of(ship) == ('Closed', 'Repaired'), f'admin close {stage_of(ship)}')
 sales.post(f'/repairs/{unrep}/move', data={'stage': 'Closed'}, headers=H)
 check(stage_of(unrep) == ('Closed', 'Exchanged'), f'exchange close {stage_of(unrep)}')
 # Admin override reopen
+# v1.35: reopening a closed ticket needs a reason
 adm.post(f'/repairs/{ship}/move', data={'stage': 'Received', 'note': 'reopen test'}, headers=H)
+check(stage_of(ship)[0] == 'Closed', f'reopen without reason refused {stage_of(ship)}')
+adm.post(f'/repairs/{ship}/move', data={'stage': 'Received', 'note': 'reopen test', 'reopen_reason': 'customer reports same fault'}, headers=H)
 check(stage_of(ship) == ('Received', None), f'reopen {stage_of(ship)}')
 
 # ---- field permissions ----

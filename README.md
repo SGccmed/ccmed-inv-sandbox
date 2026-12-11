@@ -54,6 +54,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `mail.py` | **Email** (v1.29): sending through Microsoft 365, Admin → Email (settings check, test email, sending log), stock request emails |
 | `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
+| `inbound.py`, `inbound.html` | **Expected arrivals** (v1.35): Shipping → Inbound, receiving through + New Inventory |
 | `prefs.py`, `prefs.html` | **Customize** on the repair lists (v1.34): each person's stage boxes and columns, saved on their account |
 | `signin.py` | **Sign-in security** (v1.33): two-step sign-in for Admins and SuperAdmins (code by email), password reset by email, Admin password reset with a typed confirmation phrase |
 | `fixes.py`, `fixes.html` | **Fixing mistakes** (v1.32): edit a stock item after receiving, void / un-void records, permanent delete, Voided records page |
@@ -130,6 +131,17 @@ Three trackers that replace the old owed-cores and returns sheets, in the sideba
 - Two-step sign-in is on whenever email is set up (Admin → Email); the Users page says whether it's on. In an emergency (email broken and nobody can sign in), set `CCM_TWO_STEP=off` in Render → Environment; remove it again afterwards.
 - **Forgot your password?** on the sign-in page: type your username or work email and the app emails a link to choose a new password (works once, for 30 minutes; at most 3 an hour). It needs email set up and an email on the account; otherwise ask an Admin.
 - **Admin reset** (Users page → **Reset password**): type the three random words shown to confirm; the app makes a temporary password of random words and shows it once. Give it to the person; they must choose their own password when they next sign in. Admins reset Sales, Shipping and Technician accounts; SuperAdmins reset anyone; nobody resets their own here (use Change password).
+
+## Expected arrivals (since v1.35)
+
+**Shipping queue → Inbound** lists what's on its way to the office, so receiving is a confirmation instead of typing everything again.
+
+- **+ New expected arrival** (Admins, Sales, Shipping): a **Purchase (PO)** from a vendor (PO #, one line per model: CC stock or CR core, manufacturer, model, quantity, unit cost for cost roles) or a **Customer repair** a customer is shipping in (customer, RMA or the next one on receiving, model, serial). Add the expected date, carrier and tracking if known. Each gets a code like `EA-00001`.
+- **Receive** (Admins, Shipping) on the arrival opens **+ New Inventory** with one row per unit still expected, filled in. Add serials and shelves, remove rows that didn't come, and save. The arrival shows **Part received** until everything is in, then **Received**, with links to the new codes. A customer repair becomes its repair ticket.
+- **Cancel** needs a reason. Edits (PO, dates, tracking) are logged.
+- **Also coming back** on the same tab: open loans, open owed cores and cores at a vendor (received on their own pages), plus repairs returning from a partner.
+
+**Reopening a closed repair ticket** (Admins) needs a reason since v1.35; it goes in the work log ("Reopened. Reason: …").
 
 ## Fixing mistakes (since v1.32)
 

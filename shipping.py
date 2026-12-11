@@ -3,8 +3,8 @@
 Until the Shipping rework (see claude/HANDOFF.md, roadmap), this page gathers what Shipping can already act on:
     Outbound   customer repairs in Ready to Ship, and those shipped in the last 14 days with carrier and tracking
                (v1.17); stock orders come with the sales work
-    Inbound    customer repairs Returning from Partner, with the partner's tracking (v1.20); expected stock arrivals
-               and PO numbers are still a placeholder; receiving is + New Inventory
+    Inbound    expected arrivals (v1.35, inbound.py), customer repairs Returning from Partner with the partner's tracking
+               (v1.20), and what's coming back that other pages track (open loans, open owed cores, cores At Vendor)
     Loaners    stock items On loan or in Rental (real data); due dates and returns come with the loaner work
 Who sees it: permission shipping_view (SuperAdmin, Admin, Sales, Shipping).
 """
@@ -17,12 +17,12 @@ TABS = [('outbound', 'Outbound'), ('inbound', 'Inbound'), ('loaners', 'Loaners')
 
 BODY = '''
 <h1 style="margin-bottom:4px">Shipping queue</h1>
-<p class="muted" style="margin:0 0 14px">A first version of the Shipping queue. Outbound repairs and items out on loan are real;
-the rest is a placeholder for the Shipping rework (request → pick by shelf → packing slip → prepped → shipped → team notified).</p>
+<p class="muted" style="margin:0 0 14px">Outbound: repairs ready to ship (stock orders come with the sales record).
+Inbound: expected arrivals and what's coming back. Loaners: items out on loan or rental.</p>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
   {% for key, label in tabs %}
     <a href="/shipping?tab={{ key }}" style="padding:7px 13px;border-radius:8px;text-decoration:none;font-weight:600;
-      {% if key == tab %}background:#245d86;color:#ffffff{% else %}background:#e7f0f6;color:#245d86{% endif %}">{{ label }}{% if key == 'outbound' %} ({{ outbound|length }}){% elif key == 'inbound' %} ({{ inbound|length }}){% elif key == 'loaners' %} ({{ loaners|length }}){% endif %}</a>
+      {% if key == tab %}background:#245d86;color:#ffffff{% else %}background:#e7f0f6;color:#245d86{% endif %}">{{ label }}{% if key == 'outbound' %} ({{ outbound|length }}){% elif key == 'inbound' %} ({{ arrivals|length + inbound|length }}){% elif key == 'loaners' %} ({{ loaners|length }}){% endif %}</a>
   {% endfor %}
 </div>
 
@@ -65,6 +65,26 @@ the rest is a placeholder for the Shipping rework (request → pick by shelf →
   </div>
 {% elif tab == 'inbound' %}
   <div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0;font-size:17px">Expected arrivals</h2>
+      {% if can('arrival_manage') %}<a class="btn" href="/shipping/arrivals/new">+ New expected arrival</a>{% endif %}
+    </div>
+    <p class="muted" style="margin:4px 0 10px">Purchases and customer repairs on their way (v1.35). Open one and click Receive when it arrives:
+      + New Inventory opens with the items filled in.</p>
+    <table>
+      <tr><th>Arrival</th><th>From</th><th>What</th><th>PO / RMA</th><th>Expected</th><th>Tracking</th><th>Received</th></tr>
+      {% for a in arrivals %}
+        <tr><td><a href="/shipping/arrivals/{{ a.id }}"><b>{{ a.code }}</b></a>{% if a.kind == 'repair' %} <span class="muted">repair</span>{% endif %}</td>
+          <td>{{ a.vendor or a.customer or '—' }}</td><td>{{ a['items'] or '—' }}</td><td>{{ a.po or a.rma or '—' }}</td>
+          <td style="white-space:nowrap">{{ a.expected_date|day if a.expected_date else '—' }}</td>
+          <td>{% if a.tracking %}{% if tracking_url(a.carrier, a.tracking) %}<a href="{{ tracking_url(a.carrier, a.tracking) }}" target="_blank" rel="noopener">{{ a.tracking }}</a>{% else %}{{ a.tracking }}{% endif %}{% else %}—{% endif %}</td>
+          <td>{{ a.got }} of {{ a.qty }}</td></tr>
+      {% else %}
+        <tr><td colspan="7" class="muted">Nothing expected. Add purchases and customer repairs on their way with + New expected arrival.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div class="panel">
     <h2 style="margin:0 0 6px;font-size:17px">Repairs returning from a partner</h2>
     <p class="muted" style="margin:0 0 10px">On their way back to the office (v1.20). When one arrives, open the ticket and move it to
       Ready to Ship, or to In Repair if a tech should inspect it first.</p>
@@ -82,10 +102,21 @@ the rest is a placeholder for the Shipping rework (request → pick by shelf →
     </table>
   </div>
   <div class="panel">
-    <h2 style="margin:0 0 6px;font-size:17px">Expected arrivals</h2>
-    <p class="muted" style="margin:0 0 10px">Coming later: a list of what's on its way (new stock, loaners coming back, cores, customer repairs),
-      tied to a PO or estimate, so receiving is a quick confirmation.</p>
-    {% if can('receive') %}<a href="/inventory/new">+ New Inventory</a> <span class="muted">· receive items now</span>{% endif %}
+    <h2 style="margin:0 0 6px;font-size:17px">Also coming back</h2>
+    <p class="muted" style="margin:0 0 10px">Tracked on their own pages; receive them there (Mark returned, Mark received, a core ticket update).</p>
+    <table>
+      <tr><th>Record</th><th>What</th><th>From</th><th>Due</th></tr>
+      {% for x in back.loans %}
+        <tr><td><a href="/loaners/{{ x.id }}">{{ x.code }}</a> <span class="muted">loan</span></td><td>{{ x.model or '—' }}{% if x.serial %} · S/N {{ x.serial }}{% endif %}</td><td>{{ x.customer or '—' }}</td><td>{{ x.due_date|day if x.due_date else '—' }}</td></tr>
+      {% endfor %}
+      {% for x in back.owed %}
+        <tr><td><a href="/owed-cores/{{ x.id }}">{{ x.code }}</a> <span class="muted">owed core</span></td><td>{{ x.model or '—' }}{% if x.serial %} · S/N {{ x.serial }}{% endif %}</td><td>{{ x.customer or '—' }}</td><td>{{ x.due_date|day if x.due_date else '—' }}</td></tr>
+      {% endfor %}
+      {% for x in back.vendor %}
+        <tr><td><a href="/cores/{{ x.id }}">{{ x.inventory_code }}</a> <span class="muted">core at vendor</span></td><td>{{ x.product_raw }}{% if x.serial %} · S/N {{ x.serial }}{% endif %}</td><td>{{ x.vendor or '—' }}{% if x.vendor_po %} · PO {{ x.vendor_po }}{% endif %}</td><td>—</td></tr>
+      {% endfor %}
+      {% if not (back.loans or back.owed or back.vendor) %}<tr><td colspan="4" class="muted">Nothing out.</td></tr>{% endif %}
+    </table>
   </div>
 {% else %}
   <div class="panel">
@@ -103,6 +134,9 @@ the rest is a placeholder for the Shipping rework (request → pick by shelf →
   </div>
 {% endif %}
 '''
+
+
+import inbound as inbound_mod
 
 
 def register_shipping_routes(app, conn):
@@ -123,6 +157,9 @@ def register_shipping_routes(app, conn):
             loaners = c.execute("""SELECT u.*, (SELECT MAX(m.created_at) FROM movements m WHERE m.unit_id=u.id
                                     AND m.new_location IN ('Loan','Rental')) moved
                                    FROM units u WHERE u.status IN ('On loan','Rental') ORDER BY u.status, u.product_raw""").fetchall()
+            arrivals = inbound_mod.open_arrivals(c)      # v1.35
+            back = inbound_mod.coming_back(c)
         finally:
             c.close()
-        return simple_page('Shipping queue', BODY, width=1150, tabs=TABS, tab=tab, outbound=outbound, shipped=shipped, inbound=inbound, loaners=loaners, can=can)
+        return simple_page('Shipping queue', BODY, width=1150, tabs=TABS, tab=tab, outbound=outbound, shipped=shipped, inbound=inbound,
+                           loaners=loaners, can=can, arrivals=arrivals, back=back)

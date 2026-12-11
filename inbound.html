@@ -1,0 +1,217 @@
+<style>
+  .ib-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 4px 16px;
+  }
+  .ib-grid .wide {
+    grid-column: 1 / -1;
+  }
+  .ib-grid label,
+  .ib-lines label {
+    display: block;
+  }
+  .ib-lines {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .ib-lines td {
+    padding: 4px 6px 4px 0;
+    vertical-align: top;
+  }
+  .ib-lines input,
+  .ib-lines select {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+  }
+  .ib-kind {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .ib-kind label {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 14px;
+    border: 1px solid #d8e3ec;
+    border-radius: 8px;
+    font-weight: 600;
+    margin: 0;
+  }
+  .ib-kind input {
+    width: auto;
+    margin: 0;
+  }
+  .pill {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #e7f0f6;
+    color: #245d86;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pill.Expected {
+    background: #fff2d6;
+    color: #7a5200;
+  }
+  .pill.Received {
+    background: #e3f4e8;
+    color: #276b3a;
+  }
+  .pill.Cancelled {
+    background: #eceff2;
+    color: #5d6b78;
+  }
+  dl.facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 18px;
+    margin: 0;
+  }
+  dl.facts dt {
+    color: #697b8d;
+  }
+  dl.facts dd {
+    margin: 0;
+  }
+  .log-entry {
+    padding: 8px 0;
+    border-bottom: 1px solid #eaf0f5;
+  }
+</style>
+
+{% if mode == 'form' %}
+  {% set kind = form.kind if form.kind in kinds else 'purchase' %}
+  <p class="muted" style="margin:0 0 6px"><a href="/shipping?tab=inbound">← Inbound</a></p>
+  <h1 style="margin-bottom:4px">New expected arrival</h1>
+  <p class="muted" style="margin:0 0 14px">Something on its way to the office. When it arrives, Receive fills in + New Inventory for you.</p>
+  {% if form.error %}<div class="msg">{{ form.error }} Everything you typed is still below.</div>{% endif %}
+  <form method="post" class="panel" id="arrival-form" data-unsaved>
+    <div class="ib-kind">
+      {% for k, label in kinds.items() %}
+        <label><input type="radio" name="kind" value="{{ k }}" {% if k == kind %}checked{% endif %} onchange="ibKind()"> {{ label }}</label>
+      {% endfor %}
+    </div>
+    <div class="ib-grid">
+      <div data-for="purchase"><label>Vendor</label><input name="vendor" value="{{ form.vendor or '' }}" maxlength="120"></div>
+      <div data-for="purchase"><label>PO #</label><input name="po" value="{{ form.po or '' }}" maxlength="60"></div>
+      <div data-for="repair"><label>Customer</label><input name="customer" value="{{ form.customer or '' }}" data-combo="customers" data-strict autocomplete="off" placeholder="Pick a customer"></div>
+      <div data-for="repair"><label>RMA (blank = next one on receiving)</label><input name="rma" value="{{ form.rma or '' }}" maxlength="60"></div>
+      <div><label>Expected date</label><input type="date" name="expected_date" value="{{ form.expected_date or '' }}"></div>
+      <div><label>Carrier</label><select name="carrier"><option value="">—</option>{% for x in carriers %}<option {% if form.carrier == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
+      <div><label>Tracking #</label><input name="tracking" value="{{ form.tracking or '' }}" maxlength="80"></div>
+      <div class="wide"><label>Notes</label><input name="notes" value="{{ form.notes or '' }}" maxlength="1000"></div>
+    </div>
+    <h2 style="margin:14px 0 4px;font-size:16px">What's coming</h2>
+    <p class="muted" style="margin:0 0 6px" data-for="purchase">One line per model; blank lines are ignored. CC = stock to sell, CR = a core to fix.</p>
+    <p class="muted" style="margin:0 0 6px" data-for="repair">The customer's unit (one line).</p>
+    <table class="ib-lines">
+      <tr>
+        <td data-for="purchase" style="width:80px"><label>Type</label></td><td style="width:20%"><label>Manufacturer</label></td><td><label>Model</label></td>
+        <td style="width:17%"><label>Serial</label></td><td data-for="purchase" style="width:70px"><label>Qty</label></td>
+        {% if can('view_cost') %}<td data-for="purchase" style="width:110px"><label>Unit cost ($)</label></td>{% endif %}
+      </tr>
+      {% for i in range(max_lines) %}
+        {% set l = lines[i] if i < lines|length else {} %}
+        <tr class="row" {% if i >= 5 and not l.model %}data-spare{% endif %} {% if i > 0 %}data-line-extra{% endif %}>
+          <td data-for="purchase"><select name="l_type"><option value="CC" {% if l.type != 'CR' %}selected{% endif %}>CC</option><option value="CR" {% if l.type == 'CR' %}selected{% endif %}>CR</option></select></td>
+          <td><input name="l_manufacturer" value="{{ l.manufacturer or '' }}" data-combo="dl-manufacturers" data-strict autocomplete="off"></td>
+          <td><input name="l_model" value="{{ l.model or '' }}" data-combo="dl-products" autocomplete="off" placeholder="Pick or type"><input type="hidden" name="product_id[]" value="{{ l.product_id or '' }}"></td>
+          <td><input name="l_serial" value="{{ l.serial or '' }}" maxlength="120"></td>
+          <td data-for="purchase"><input name="l_qty" value="{{ l.qty or 1 }}" type="number" min="1" max="50"></td>
+          {% if can('view_cost') %}<td data-for="purchase"><input name="l_cost" value="{{ l.cost or '' }}" data-money inputmode="decimal" placeholder="0.00"></td>{% endif %}
+        </tr>
+      {% endfor %}
+    </table>
+    <p style="margin:6px 0 12px" data-for="purchase"><a href="#" onclick="document.querySelectorAll('[data-spare]').forEach(function(r){r.removeAttribute('data-spare');r.style.display=''});this.remove();return false">+ More lines</a></p>
+    <datalist id="dl-products">
+      {% for p in product_options() %}
+        <option value="{{ p.model }}" data-id="{{ p.id }}" data-name="{{ p.display_name }}" data-mfr="{{ p.manufacturer or '' }}" data-type="{{ p.type }}">
+      {% endfor %}
+    </datalist>
+    <button>Add expected arrival</button>
+  </form>
+  <script>
+    function ibKind() {
+      var k = document.querySelector('[name="kind"]:checked').value;
+      document.querySelectorAll('#arrival-form [data-for]').forEach(function (el) {
+        var on = el.getAttribute('data-for') === k;
+        el.style.display = on ? '' : 'none';
+        el.querySelectorAll('input, select').forEach(function (x) { x.disabled = !on; });
+      });
+      document.querySelectorAll('#arrival-form [data-line-extra]').forEach(function (r) {
+        r.style.display = (k === 'repair' || r.hasAttribute('data-spare')) ? 'none' : '';
+        r.querySelectorAll('input, select').forEach(function (x) { x.disabled = k === 'repair'; });
+      });
+    }
+    ibKind();
+  </script>
+
+{% else %}
+  <p class="muted" style="margin:0 0 6px"><a href="/shipping?tab=inbound">← Inbound</a></p>
+  <h1 style="margin-bottom:4px"><span data-copy>{{ a.code }}</span> <span class="pill {{ a.status }}">{{ a.status }}</span></h1>
+  <p class="muted" style="margin:0 0 14px">{{ kinds[a.kind] }}{% if a.vendor %} from {{ a.vendor }}{% elif a.customer %} from {{ a.customer }}{% endif %}
+    {% if a.expected_date %}· expected {{ a.expected_date|day }}{% endif %}</p>
+  {% if a.overdue %}<div class="msg">Past its expected date ({{ a.expected_date|day }}) and not received yet.</div>{% endif %}
+  {% if a.status in open_states and can('receive') %}
+    <p><a class="btn" href="/inventory/new?arrival={{ a.id }}">Receive</a> <span class="muted">opens + New Inventory with what's still expected filled in</span></p>
+  {% endif %}
+  <div class="panel">
+    <dl class="facts">
+      {% if a.kind == 'purchase' %}<dt>Vendor</dt><dd>{{ a.vendor or '—' }}</dd><dt>PO #</dt><dd>{{ a.po or '—' }}</dd>
+      {% else %}<dt>Customer</dt><dd>{% if client %}<a href="/clients/{{ client.id }}">{{ client.client_code }} · {{ client.name }}</a>{% else %}{{ a.customer or '—' }}{% endif %}</dd><dt>RMA</dt><dd>{{ a.rma or 'next number on receiving' }}</dd>{% endif %}
+      <dt>Expected</dt><dd>{{ a.expected_date|day if a.expected_date else '—' }}</dd>
+      <dt>Carrier / tracking</dt><dd>{{ a.carrier or '—' }}{% if a.tracking %} · {% if tracking_url(a.carrier, a.tracking) %}<a href="{{ tracking_url(a.carrier, a.tracking) }}" target="_blank" rel="noopener">{{ a.tracking }}</a>{% else %}{{ a.tracking }}{% endif %}{% endif %}</dd>
+      {% if a.close_reason %}<dt>Cancelled because</dt><dd>{{ a.close_reason }}</dd>{% endif %}
+      <dt>Notes</dt><dd>{{ a.notes or '—' }}</dd>
+    </dl>
+  </div>
+  <div class="panel" style="padding:0;overflow:hidden">
+    <table>
+      <tr><th>Type</th><th>Item</th><th>Serial</th><th>Received</th>{% if can('view_cost') %}<th>Unit cost</th>{% endif %}</tr>
+      {% for l in lines %}
+        <tr><td>{{ l.type }}</td><td>{{ l.manufacturer or '' }} {{ l.model }}</td><td>{{ l.serial or '—' }}</td>
+          <td>{{ l.received_qty }} of {{ l.qty }}</td>{% if can('view_cost') %}<td>{{ '$%.2f'|format(l.cost) if l.cost is not none else '—' }}</td>{% endif %}</tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% if got %}
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Received as</h2>
+      {% for x in got %}
+        {% if x.uid %}<a href="/unit/{{ x.uid }}">{{ x.code }}</a>{% elif x.cid %}<a href="/cores/{{ x.cid }}">{{ x.code }}</a>{% elif x.rid %}<a href="/repairs/{{ x.rid }}">{{ x.code }}</a>{% else %}{{ x.code }}{% endif %}{% if not loop.last %} · {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% if a.status in open_states %}
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Edit</h2>
+      <form method="post" action="/shipping/arrivals/{{ a.id }}/edit" class="ib-grid">
+        {% if a.kind == 'purchase' %}<div><label>Vendor</label><input name="vendor" value="{{ a.vendor or '' }}" required maxlength="120"></div>{% endif %}
+        <div><label>PO #</label><input name="po" value="{{ a.po or '' }}" maxlength="60"></div>
+        <div><label>Expected date</label><input type="date" name="expected_date" value="{{ a.expected_date or '' }}"></div>
+        <div><label>Carrier</label><select name="carrier"><option value="">—</option>{% for x in carriers %}<option {% if a.carrier == x %}selected{% endif %}>{{ x }}</option>{% endfor %}</select></div>
+        <div><label>Tracking #</label><input name="tracking" value="{{ a.tracking or '' }}" maxlength="80"></div>
+        <div class="wide"><label>Notes</label><input name="notes" value="{{ a.notes or '' }}" maxlength="1000"></div>
+        <div class="wide"><button class="secondary">Save changes</button></div>
+      </form>
+    </div>
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Cancel</h2>
+      <form method="post" action="/shipping/arrivals/{{ a.id }}/cancel" class="ib-grid">
+        <div class="wide"><label>Reason</label><input name="reason" required maxlength="500" placeholder="e.g. order cancelled by the vendor"></div>
+        <div class="wide"><button class="secondary">Cancel this arrival</button></div>
+      </form>
+    </div>
+  {% endif %}
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Log</h2>
+    {% for e in entries %}
+      <div class="log-entry"><b>{{ e.text }}</b> <span class="muted">· {{ e.at|daytime }}{% if e.actor %} · {{ e.actor }}{% endif %}</span></div>
+    {% endfor %}
+  </div>
+{% endif %}

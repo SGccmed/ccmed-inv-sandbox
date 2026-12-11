@@ -1114,10 +1114,17 @@
                       <div class="hint">
                         {% if r.stage == 'At Partner' and approved_before %}Approved already: pick Returning from Partner or Shipped once the partner sends it. Only use Eval Complete if the partner found more work to quote.
                         {% elif moves %}Leave as is to keep the stage. It's {{r.turn}}'s turn.
-                        {% elif r.stage=='Closed' %}This ticket is closed{% if all_moves %}; Admins can reopen it{% endif %}.
+                        {% elif r.stage=='Closed' %}This ticket is closed{% if all_moves %}; Admins can reopen it with a reason{% endif %}.
                         {% else %}It's {{r.turn}}'s turn; your role can't change the stage from {{r.stage}}{% if all_moves %} except as Admin{% endif %}.{% endif %}
                       </div>
                     </div>
+                    {% if r.stage == 'Closed' and all_moves %}
+                      {# v1.35: reopening a closed ticket needs a reason; it goes in the work log #}
+                      <div class="field">
+                        <label>Reason for reopening (needed to reopen)</label>
+                        <input name="reopen_reason" maxlength="500" placeholder="e.g. customer reports the same fault">
+                      </div>
+                    {% endif %}
                   </div>
                   <div class="row3b ship-fields" style="display:none">
                     <div class="field">

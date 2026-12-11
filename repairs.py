@@ -4,6 +4,7 @@ Each customer repair is a ticket, like an IT helpdesk: it has an ID (RP-...), an
 number, a serial number, and one team that owns it at each stage. This file holds the
 stage rules, the database setup and the Customer Repairs pages.
 """
+from markupsafe import escape
 import re
 import sqlite3
 from datetime import date, datetime, timezone
@@ -287,6 +288,9 @@ def current_username():
         return g.user['username'] if g.get('user') else ''
     except RuntimeError:        # outside a web request (demo data script)
         return ''
+
+
+REOPEN_ASK = 'Say why the ticket is being reopened (the reason goes in the work log).'   # v1.35
 
 
 def log(c, rid, kind, text='', old_stage=None, new_stage=None, when=None):
@@ -736,6 +740,11 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
         if target not in allowed_moves(r) and not is_admin():
             c.close(); flash(f"Your role can't move this ticket from {r['stage']} to {target}.")
             return redirect(url_for('repair_detail', rid=rid))
+        reason = ' '.join((request.form.get('reopen_reason') or '').split())[:500]
+        if r['stage'] == 'Closed' and not reason:      # v1.35: reopening needs a reason
+            c.close(); flash(REOPEN_ASK); return redirect(url_for('repair_detail', rid=rid))
+        if r['stage'] == 'Closed':
+            note = f'Reopened. Reason: {reason}' + (f' · {note}' if note else '')
         move_ticket(c, r, target, note, request.form.get('resolution', ''))
         c.commit(); c.close()
         flash(f'Moved to {target}')
@@ -879,6 +888,9 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
                 c.close(); flash('Pick a status from the list.'); return back
             if target not in allowed_moves(r) and not is_admin():
                 c.close(); flash(f"Your role can't move this ticket from {r['stage']} to {target}."); return back
+        reopen_reason = ' '.join((f.get('reopen_reason') or '').split())[:500]
+        if target and r['stage'] == 'Closed' and not reopen_reason:      # v1.35: reopening needs a reason
+            c.close(); flash(REOPEN_ASK); return back
         ship = {}
         if target in TRACKED_MOVES:
             carrier, tracking = f.get('carrier', '').strip(), f.get('tracking_number', '').strip()
@@ -905,6 +917,8 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
             c.execute('UPDATE customer_repairs SET inbound_carrier=?, inbound_tracking=?, inbound_shipped_at=? WHERE id=?',
                       (ship['carrier'], ship['tracking_number'], now, rid))
             ship_line = f"Partner shipped it back by {ship['carrier']}" + (f", tracking {ship['tracking_number']}" if ship['tracking_number'] else '')
+        if target and r['stage'] == 'Closed':
+            ship_line = f'Reopened. Reason: {escape(reopen_reason)}' if not ship_line else ship_line + f' · Reopened. Reason: {escape(reopen_reason)}'
         only_move = target and not (body or parts or other or hrs or link)
         if target:
             move_ticket(c, r, target, ship_line, f.get('resolution', ''), when=now, log_it=bool(only_move))

@@ -191,7 +191,13 @@
             Serial numbers are checked as you type; a match is only a warning, since different manufacturers
               can share serials.
           </div>
+          {% if arrival %}
+            <div class="notice">Receiving <a href="/shipping/arrivals/{{ arrival.id }}"><strong>{{ arrival.code }}</strong></a>
+              {% if arrival.vendor %}from {{ arrival.vendor }}{% elif arrival.customer %}from {{ arrival.customer }}{% endif %}{% if arrival.po %} · PO {{ arrival.po }}{% endif %}:
+              add serials and shelves, remove any row that didn't arrive, then Save. What isn't received stays expected.</div>
+          {% endif %}
           <form method="post" id="entryform" data-unsaved>
+            {% if arrival %}<input type="hidden" name="arrival_id" value="{{ arrival.id }}">{% endif %}
             {# rows_back: the rows sent back when something needs fixing (nothing is lost); otherwise one empty row #}
             <div id="rows">
               {% for r in rows_back or [{}] %}
@@ -216,6 +222,7 @@
                       <label>Model / Product *</label>
                       <input name="product[]" value="{{ r.product or '' }}" required data-combo="dl-products" data-catalog-note autocomplete="off" placeholder="Pick or type, e.g. C1-6-D">
                       <input type="hidden" name="product_id[]" value="{{ r.product_id or '' }}">
+                      <input type="hidden" name="arrival_line[]" value="{{ r.arrival_line or '' }}">
                     </div>
                     <div class="field">
                       <label>Serial Number</label>
