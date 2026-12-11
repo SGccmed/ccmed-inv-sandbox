@@ -7,6 +7,7 @@ appdir, dbfile = sys.argv[1:3]
 os.environ.update(CCM_DB_PATH=dbfile, CCM_SECRET='x' * 32, CCM_SECURE_COOKIES='0', CCM_USERS_FILE=os.devnull,
                   CCM_MAIL_TENANT_ID='t', CCM_MAIL_CLIENT_ID='c', CCM_MAIL_CLIENT_SECRET='s', CCM_MAIL_FROM='inventory@ccmed.example')
 os.environ.pop('CCM_MAIL_MODE', None)
+os.environ['CCM_TWO_STEP'] = 'off'   # v1.33: this test isn't about sign-in (test133 is); email is set up here, so Admins would get a code
 sys.path.insert(0, appdir); os.chdir(appdir)
 import app as A, auth, mail
 import testkit as TK  # random test accounts and password for this run (testkit.py)

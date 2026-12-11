@@ -40,7 +40,8 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_user ON login_attempts(username, a
 MIN_PASSWORD_LENGTH = 10
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
-PUBLIC_ENDPOINTS = {"login", "healthz", "static", "error_page"}   # v1.24: /error opens even when signed out
+PUBLIC_ENDPOINTS = {"login", "healthz", "static", "error_page",   # v1.24: /error opens even when signed out
+                    "signin_code", "password_forgot", "password_reset"}   # v1.33: two-step code, reset by email (signin.py)
 
 
 def _now():
@@ -370,7 +371,7 @@ ENDPOINT_PERMISSIONS = {
     ("client_contact_action", "POST"): "client_edit",
     ("client_activity_add", "POST"): "client_edit",
     ("compatibility", "POST"): "catalog_admin",
-    ("users", "*"): "users_manage",
+    ("users", "*"): "users_manage", ("admin_reset", "*"): "users_manage",   # v1.33 (signin.py)
     ("repair_quote_new", "*"): "quick_quote",
     ("error_log_page", "*"): "errors_view",
     ("mail_admin", "*"): "mail_admin", ("mail_test", "*"): "mail_admin",   # v1.29
@@ -392,6 +393,17 @@ ENDPOINT_PERMISSIONS = {
     ("unit_edit", "*"): "stock_edit", ("void_record", "*"): "record_void", ("unvoid", "*"): "record_void",
     ("delete_record", "*"): "record_delete", ("voided_page", "*"): "record_void",
 }
+
+def signin_state():
+    """v1.33: (on, why not) for the Users page."""
+    import os
+    import mail
+    if os.environ.get("CCM_TWO_STEP", "").strip().lower() in ("off", "0", "no", "false"):
+        return False, "turned off with CCM_TWO_STEP in Render"
+    if not mail.configured():
+        return False, "email isn't set up, so no code can be sent"
+    return True, ""
+
 
 def register_auth(app, conn):
     @app.before_request
@@ -491,6 +503,12 @@ def register_auth(app, conn):
                 u = c.execute("SELECT * FROM users WHERE username=? AND active=1", (username,)).fetchone()
                 if u and check_password_hash(u["password_hash"], password):
                     c.execute("DELETE FROM login_attempts WHERE username=?", (username,))
+                    c.commit()
+                    # v1.33: Admins and SuperAdmins finish with a code sent by email (signin.py)
+                    two_step = app.config.get("CCM_START_TWO_STEP")
+                    resp = two_step(c, u, nxt) if two_step else None
+                    if resp is not None:
+                        return resp
                     c.execute("UPDATE users SET last_login_at=? WHERE id=?", (_iso(_now()), u["id"]))
                     c.commit()
                     session.clear()
@@ -517,7 +535,7 @@ def register_auth(app, conn):
 <form method="post"><label for="u">Username</label><input id="u" name="username" autocomplete="username" required autofocus>
 <label for="p">Password</label><input id="p" type="password" name="password" autocomplete="current-password" required>
 <button>Sign in</button></form></div>
-<p class="muted">Ask an administrator if you need an account or forgot your password.</p>""")
+<p class="muted"><a href="/password/forgot">Forgot your password?</a> · Ask an administrator if you need an account.</p>""")
 
     @app.post("/logout")
     def logout():
@@ -537,7 +555,7 @@ def register_auth(app, conn):
                 flash(validate_password(f.get("new")))
             else:
                 c = conn()
-                c.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(f["new"]), g.user["id"]))
+                c.execute("UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?", (generate_password_hash(f["new"]), g.user["id"]))
                 c.commit()
                 c.close()
                 flash("Password changed.")
@@ -615,13 +633,6 @@ def register_auth(app, conn):
                         if email:
                             c.execute("UPDATE users SET email=? WHERE username=?", (email, f.get("username").strip()))
                         flash(f"Created user {f.get('username').strip()} ({roles.replace(',', ', ') or 'view only'}). Give them their temporary password and ask them to change it.")
-                    elif action == "reset":
-                        check_target(row)
-                        problem = validate_password(f.get("password"))
-                        if problem:
-                            raise ValueError(problem)
-                        c.execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(f["password"]), target))
-                        flash(f"Password reset for {row['username']}.")
                     elif action == "roles":
                         roles = clean_roles(f.getlist("roles"))
                         check_target(row, roles)
@@ -665,7 +676,9 @@ def register_auth(app, conn):
 </table>{% else %}<p class="muted">No staff accounts file was found at start-up{% if uf.lines %}; accounts came from environment variables{% endif %}.</p>
 {% if uf.lines %}<table><tr><th>Line</th><th>Username</th><th>What happened</th></tr>{% for r in uf.lines %}<tr><td>{{ r.label }}</td><td>{{ r.username or '—' }}</td><td>{{ r.outcome }}</td></tr>{% endfor %}</table>{% endif %}{% endif %}
 </div>
-<div class="panel"><h1>Users</h1>{% if not super_admin %}<p class="muted">Admins can manage Sales, Shipping and Technician accounts. Admin and SuperAdmin accounts are managed by a SuperAdmin.</p>{% endif %}<div style="overflow-x:auto"><table>
+<div class="panel"><h1>Users</h1>
+<p class="muted">{% if two_step %}<b>Two-step sign-in is on:</b> Admin and SuperAdmin accounts get a 6-digit code by email after their password, so they need an email address.{% else %}<b>Two-step sign-in is off</b> ({{ two_step_why }}). Admin and SuperAdmin accounts sign in with their password only.{% endif %}</p>
+{% if not super_admin %}<p class="muted">Admins can manage Sales, Shipping and Technician accounts. Admin and SuperAdmin accounts are managed by a SuperAdmin.</p>{% endif %}<div style="overflow-x:auto"><table>
 <tr><th>Username</th><th>Name &amp; roles</th><th>Status</th><th>Last sign-in</th><th>Password / access</th></tr>
 {% for u in rows %}{% set urole = (u.roles or '').split(',') %}{% set locked = u.id == g.user.id or (not super_admin and ('Admin' in urole or 'SuperAdmin' in urole)) %}<tr>
 <td><b>{{ u.username }}</b></td>
@@ -678,11 +691,11 @@ def register_auth(app, conn):
 <td>{{ 'Active' if u.active else 'Deactivated' }}</td>
 <td class="muted">{{ u.last_login_at|daytime if u.last_login_at else 'Never' }}</td>
 <td>{% if u.id == g.user.id %}<span class="muted">This is you</span>{% elif locked %}<span class="muted">SuperAdmin only</span>{% else %}<div class="inline">
-<form method="post" class="inline"><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="{{ u.id }}">
-<input type="password" name="password" placeholder="New password" minlength="{{ n }}" required autocomplete="new-password"><button class="secondary">Reset password</button></form>
+<a class="btn secondary" href="/users/{{ u.id }}/reset">Reset password</a>
 <form method="post"><input type="hidden" name="action" value="{{ 'deactivate' if u.active else 'activate' }}"><input type="hidden" name="user_id" value="{{ u.id }}"><button class="{{ 'danger' if u.active else '' }}">{{ 'Deactivate' if u.active else 'Reactivate' }}</button></form>
 </div>{% endif %}</td></tr>{% endfor %}
-</table></div></div>""", width=1250, rows=rows, n=MIN_PASSWORD_LENGTH, assignable=assignable, help=ROLE_HELP, super_admin=super_admin, uf=USERS_FILE_REPORT)
+</table></div></div>""", width=1250, rows=rows, n=MIN_PASSWORD_LENGTH, assignable=assignable, help=ROLE_HELP, super_admin=super_admin, uf=USERS_FILE_REPORT,
+                           two_step=signin_state()[0], two_step_why=signin_state()[1])
 
     @app.errorhandler(403)
     def forbidden(_e):

@@ -54,6 +54,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `mail.py` | **Email** (v1.29): sending through Microsoft 365, Admin → Email (settings check, test email, sending log), stock request emails |
 | `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
+| `signin.py` | **Sign-in security** (v1.33): two-step sign-in for Admins and SuperAdmins (code by email), password reset by email, Admin password reset with a typed confirmation phrase |
 | `fixes.py`, `fixes.html` | **Fixing mistakes** (v1.32): edit a stock item after receiving, void / un-void records, permanent delete, Voided records page |
 | `owed.py`, `owed.html` | **Owed cores** and **Vendor returns** (v1.31): owed core records with staff reminder emails, cores owed to vendors, returns to vendors for credit |
 | `costs.py` | Cost adjustments (Admins): corrects a cost or quoted price with a required reason, keeps the history |
@@ -120,6 +121,14 @@ Three trackers that replace the old owed-cores and returns sheets, in the sideba
 - **Mark received** when the core arrives; Admins and Shipping can open a core repair ticket (Needs Repair) for it at the same time. **Close without the core** needs a reason (e.g. the customer paid for it). Either can be reopened with a reason.
 - **Vendor returns** has two tabs. **Cores owed to vendors** (VO-00001): we owe a vendor our old core; Open → **Mark shipped** (tracking # required) → Closed. **Returns to vendors** (VR-00001): parts or probes sent back for credit; Open → Mark shipped → **Mark credited** (credit memo # required) or Close without credit. Either can link to one of our stock items or cores by its CC- or CR- code.
 - Records brought in from the old sheets keep the sheet's details; one still open after more than 6 months comes in as **Archived**.
+
+## Signing in, passwords and two-step sign-in (since v1.33)
+
+- **Two-step sign-in for Admins and SuperAdmins:** after the password, the app emails a 6-digit code to the account's email; type it to finish signing in. A code works for 10 minutes and 5 tries; **Send a new code** works every 30 seconds. Tick **Don't ask again on this browser for 30 days** on your own computer (changing your password ends it). Other roles sign in with their password only.
+- An Admin or SuperAdmin account **needs an email address** (Users page, or the 5th part of its line in the staff accounts file), or it can't sign in.
+- Two-step sign-in is on whenever email is set up (Admin → Email); the Users page says whether it's on. In an emergency (email broken and nobody can sign in), set `CCM_TWO_STEP=off` in Render → Environment; remove it again afterwards.
+- **Forgot your password?** on the sign-in page: type your username or work email and the app emails a link to choose a new password (works once, for 30 minutes; at most 3 an hour). It needs email set up and an email on the account; otherwise ask an Admin.
+- **Admin reset** (Users page → **Reset password**): type the three random words shown to confirm; the app makes a temporary password of random words and shows it once. Give it to the person; they must choose their own password when they next sign in. Admins reset Sales, Shipping and Technician accounts; SuperAdmins reset anyone; nobody resets their own here (use Change password).
 
 ## Fixing mistakes (since v1.32)
 
@@ -400,6 +409,7 @@ A SuperAdmin can download the whole database from **Product Database → Admin M
 | `CCM_MAIL_TENANT_ID`, `CCM_MAIL_CLIENT_ID`, `CCM_MAIL_CLIENT_SECRET`, `CCM_MAIL_FROM` | Email through Microsoft 365 (v1.29): the `Directory (tenant) ID`, `Application (client) ID`, `client secret` and the shared mailbox address. All four are needed; set them in Render only |
 | `CCM_MAIL_SECRET_EXPIRES` | The `client secret`'s expiry date (`YYYY-MM-DD`), so Admins are warned 30 days ahead |
 | `CCM_MAIL_MODE` | `staging` (default: `[STAGING]` subjects, staff addresses only) or `live` (the real site) |
+| `CCM_TWO_STEP` | `off` turns two-step sign-in off for everyone (v1.33; emergency use only) |
 | `CCM_SECURE_COOKIES` | `1` (default) sends login cookies only over HTTPS. `python app.py` turns this off for local use |
 
 ## What stays off GitHub
