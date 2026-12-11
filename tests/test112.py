@@ -49,13 +49,13 @@ PAGES = {  # path: the item that should be highlighted (None = nothing)
     '/loaners': 'Loaners', '/admin/import': 'Import data',   # v1.27
     '/admin/email': 'Email',   # v1.29
 }
-EXPECT = {   # v1.30: + New Report, + New Repair Ticket, one Repairs link. v1.25: + New repair quote in Repairs (not Shipping). v1.19: + New Inventory is back at the top of the Inventory group; Shipping group = Shipping queue
+EXPECT = {   # v1.31: Owed cores, Vendor returns in the Shipping group (not technicians). v1.30: + New Report, + New Repair Ticket, one Repairs link. v1.25: + New repair quote in Repairs (not Shipping). v1.19: + New Inventory is back at the top of the Inventory group; Shipping group = Shipping queue
     'sgascoine': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New Report', '+ New Repair Ticket',
-                  'Repairs', 'Customers', 'Product Database', 'Shipping queue', 'Users', 'Admin Mode', 'Error log', 'Email', 'Import data'],   # v1.24: Error log; v1.29: Email; v1.27: Import data
+                  'Repairs', 'Customers', 'Product Database', 'Shipping queue', 'Owed cores', 'Vendor returns', 'Users', 'Admin Mode', 'Error log', 'Email', 'Import data'],   # v1.24: Error log; v1.29: Email; v1.27: Import data
     'sales': ['Home', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New Report', '+ New Repair Ticket', 'Repairs',
-              'Customers', 'Product Database', 'Shipping queue'],
+              'Customers', 'Product Database', 'Shipping queue', 'Owed cores', 'Vendor returns'],
     'shipping': ['Home', '+ New Inventory', 'Inventory', 'Loaners', 'Rental', 'Pending', 'Needs Review', '+ New Repair Ticket',
-                 'Repairs', 'Customers', 'Product Database', 'Shipping queue'],
+                 'Repairs', 'Customers', 'Product Database', 'Shipping queue', 'Owed cores', 'Vendor returns'],
     'repair': ['Home', 'Inventory', 'Pending', 'Needs Review', '+ New Report', '+ New Repair Ticket', 'Repairs', 'Product Database'],
 }
 EXPECT['admin2'] = EXPECT['sgascoine']

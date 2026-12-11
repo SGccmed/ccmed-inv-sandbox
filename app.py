@@ -382,6 +382,7 @@ def sidebar_helpers():
    n['cores']=c.execute("SELECT COUNT(*) FROM core_items WHERE stage NOT IN ('Converted to Stock','Returned to Stock','Archived')").fetchone()[0]
    n['ship']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage='Ready to Ship'").fetchone()[0]
    n['loans']=c.execute("SELECT COUNT(*) FROM loaners WHERE status='Open'").fetchone()[0]  # v1.27: open loan records
+   n.update(owed.counts(c))  # v1.31: open owed cores (and how many past due), open vendor records
    return n
   finally:c.close()
  return {'sidebar_counts':sidebar_counts}
@@ -409,12 +410,15 @@ loaners.register_loaner_routes(app,conn,BASE)  # v1.27
 importer.register_import_routes(app,conn,BASE,DB,new_inventory_code)  # v1.27
 import mail  # v1.29: email through Microsoft 365 (mail.py), Admin → Email
 mail.register_mail_routes(app,conn)
+import owed  # v1.31: owed cores, cores owed to vendors, returns to vendors (owed.py)
+owed.register_owed_routes(app,conn,BASE,new_inventory_code)
 
 def init_db():
  c=conn()
  c.executescript(SCHEMA);R.ensure_repair_schema(c);ensure_entry_schema(c);cores.ensure_core_schema(c);ensure_user_schema(c);ensure_client_schema(c);home.ensure_home_schema(c);costs.ensure_cost_schema(c);ensure_product_schema(c);history.ensure_history_schema(c);theme.ensure_theme_schema(c);reports.ensure_report_schema(c);review.ensure_review_schema(c);errors.ensure_error_schema(c)
  loaners.ensure_loaner_schema(c);importer.ensure_import_schema(c)  # v1.27
  mail.ensure_mail_schema(c)  # v1.29
+ owed.ensure_owed_schema(c)  # v1.31
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.

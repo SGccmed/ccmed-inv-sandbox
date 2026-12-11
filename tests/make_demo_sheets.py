@@ -8,7 +8,8 @@ columns, and the same kinds of messiness, so every import screen has something t
     - open records more than 6 months old (they come in archived)
     - an item at a vendor whose serial matches an open customer repair (linked instead of a new core)
     - loaners whose serials match LOANER stock rows (linked to the stock item)
-    - tabs the import leaves out on purpose (Count, Analysis, owed cores, parts returns)
+    - tabs the import leaves out on purpose (Count, Analysis)
+    - owed cores (reminder columns already ticked), a core owed to a vendor, parts returns (credited and open) (v1.31)
 Every customer, serial, estimate, PO and price is made up. Model names are ordinary product model numbers.
 Dates are relative to the day the script runs, so "6 months old" stays true.
 
@@ -169,7 +170,7 @@ def build(out):
                      serial('LC', i), 2200 + i, f"rec'd {ago(40 + i * 15):%-m/%-d}"])
     names.append(book(out / 'DEMO_Loaners_to_Customers.xlsx', [('Loaners ', rows), ('Completed', done)]))
 
-    # ---------- Not imported yet (v1.28): the import should list these and leave them out ----------
+    # ---------- Owed cores, cores owed to vendors, returns to vendors (imported since v1.31) ----------
     names.append(book(out / 'DEMO_Customer_Owed_Cores.xlsx', [
         ('Customer owed cores', [['Date ', 'Status ', 'Customer ', 'PO#', 'RMA#', 'Item', 'Due Date', 'Notes ', '15 day EM', '30 day EM', 'Final EM'],
                                  [ago(20), 'Open', 'Demo Valley Imaging', 'PO-DEMO-1', '7001c', 'X5-1C', ago(-10), None, 'x', None, None],

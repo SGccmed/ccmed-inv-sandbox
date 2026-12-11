@@ -285,9 +285,32 @@ for i, u in enumerate(c.execute("SELECT * FROM units WHERE status='Active' ORDER
                          when=ts(90 + i * 20))
     LN.log(c, lid, 'Returned', 'sales', ts(55 + i * 20))
 
+# v1.31: owed cores and vendor returns (owed.py). Every reminder on the open demo owed core is already marked sent, so
+# restoring the demo data never emails anyone; add your own owed core to try the reminders.
+import owed as OW
+oid = OW.create_owed(c, client=cl[1], model='C5-1', serial='DMOWED001', po='PO-DEMO-11', rma='7301c', owed_date=d(52), due_date=d(7),
+                     notes='Demo: exchange, customer to send the old probe back.', actor='sales', when=ts(52),
+                     stamps={'rem15_at': ts(37), 'rem30_at': ts(22), 'remfinal_at': ts(7)})
+OW.log_owed(c, oid, f"Owed by {cl[1]['name']}, due {d(7)}", 'sales', ts(52))
+oid = OW.create_owed(c, client=cl[2], model='L12-5', po='PO-DEMO-12', rma='7302c', owed_date=d(40), status='Received',
+                     notes='Demo: arrived.', actor='sales', when=ts(40), stamps={'rem15_at': ts(25), 'rem30_at': ts(10)})
+c.execute('UPDATE owed_cores SET received_date=? WHERE id=?', (d(6), oid))
+OW.log_owed(c, oid, f'Received {d(6)}', 'shipping', ts(6))
+oid = OW.create_owed(c, client=cl[4], model='X5-1', po='PO-DEMO-13', owed_date=d(80), status='Closed', notes='Demo.', actor='sales', when=ts(80),
+                     stamps={'rem15_at': ts(65), 'rem30_at': ts(50)})
+c.execute("UPDATE owed_cores SET closed_reason='Demo: customer paid for the core instead' WHERE id=?", (oid,))
+for kind, kw in [('core', dict(vendor='Demo Parts Co', po='5606', model='C5-1', item_date=d(12), due_date=d(-18), notes='Demo: owe them our old C5-1.')),
+                 ('core', dict(vendor='Gurus', po='5611', model='S5-1', item_date=d(30), due_date=d(2), tracking='1ZDEMO0002', status='Shipped')),
+                 ('return', dict(vendor='Lenard', po='7001', rma='RMA-DEMO-1', model='C5-1 cable', serial='DMRET0001', item_date=d(15),
+                                 tracking='1ZDEMO0003', credit_memo='CM-DEMO-1', status='Credited')),
+                 ('return', dict(vendor='Acertara', po='7002', rma='RMA-DEMO-2', model='X5-1C', serial='DMRET0002', item_date=d(4),
+                                 notes='Demo: waiting to ship.'))]:
+    vid = OW.create_vendor(c, kind, actor='shipping', when=ts(5), **kw)
+    OW.log_vendor(c, vid, 'Added (demo)', 'shipping', ts(5))
+
 P.link_units(c)      # tie stock items to their catalog products (v1.13)
 c.commit()
 counts = {t: c.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0] for t in
-          ['units', 'movements', 'repair_orders', 'customer_repairs', 'repair_log', 'core_items', 'core_transactions', 'products', 'clients', 'client_contacts', 'client_activity', 'loaners', 'users']}
+          ['units', 'movements', 'repair_orders', 'customer_repairs', 'repair_log', 'core_items', 'core_transactions', 'products', 'clients', 'client_contacts', 'client_activity', 'loaners', 'owed_cores', 'vendor_items', 'users']}
 c.close()
 print(f'Created {out}'); print(counts)

@@ -306,7 +306,7 @@
       <div class="cards">
         <label class="card {% if src != 'db' %}on{% endif %}" data-card="excel">
           <span><input type="radio" name="source" value="excel" {% if src != 'db' %}checked{% endif %}> <b>Excel sheets (.xlsx)</b></span>
-          <span class="note">The office's spreadsheets: stock, cores, repairs at vendors, loaners. Checked file by file, with a sample of every
+          <span class="note">The office's spreadsheets: stock, cores, repairs at vendors, loaners, owed cores and returns to vendors. Checked file by file, with a sample of every
             sheet. Nothing is saved until the last step.</span>
         </label>
         {% if can_restore %}

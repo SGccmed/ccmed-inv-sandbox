@@ -1,0 +1,450 @@
+<style>
+  .ow-tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .ow-tabs a {
+    padding: 7px 13px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: 600;
+    background: #e7f0f6;
+    color: #245d86;
+  }
+  .ow-tabs a.on {
+    background: #245d86;
+    color: #ffffff;
+  }
+  .ow-kinds {
+    display: flex;
+    gap: 0;
+    margin-bottom: 12px;
+    border-bottom: 2px solid #d8e3ec;
+  }
+  .ow-kinds a {
+    padding: 8px 16px;
+    text-decoration: none;
+    font-weight: 600;
+    color: #5d6b78;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+  }
+  .ow-kinds a.on {
+    color: #245d86;
+    border-bottom-color: #245d86;
+  }
+  .ow-search {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .ow-search input {
+    max-width: 320px;
+  }
+  .ow-search button {
+    margin: 0;
+  }
+  .late {
+    color: #a23b3b;
+    font-weight: 700;
+  }
+  .pill {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #e7f0f6;
+    color: #245d86;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pill.Open {
+    background: #fff2d6;
+    color: #7a5200;
+  }
+  .pill.Shipped {
+    background: #e3f1ff;
+    color: #1d5a92;
+  }
+  .pill.Received,
+  .pill.Credited {
+    background: #e3f4e8;
+    color: #276b3a;
+  }
+  .pill.Archived,
+  .pill.Closed {
+    background: #eceff2;
+    color: #5d6b78;
+  }
+  .ow-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 4px 18px;
+  }
+  .ow-grid button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .ow-grid .wide {
+    grid-column: 1 / -1;
+  }
+  dl.facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 18px;
+    margin: 0;
+  }
+  dl.facts dt {
+    color: #697b8d;
+  }
+  dl.facts dd {
+    margin: 0;
+  }
+  .log-entry {
+    padding: 8px 0;
+    border-bottom: 1px solid #eaf0f5;
+  }
+  .rem {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 4px 0 10px;
+  }
+  .rem label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid #d8e3ec;
+    border-radius: 8px;
+    margin: 0;
+    font-weight: 600;
+  }
+  .rem label input {
+    width: auto;
+    margin: 0;
+  }
+  .rem small {
+    display: block;
+    font-weight: 400;
+    color: #697b8d;
+  }
+  details.ow-new {
+    margin-bottom: 14px;
+  }
+  details.ow-new summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: #245d86;
+  }
+</style>
+
+{% if mode == 'owed_list' %}
+  <h1 style="margin-bottom:4px">Owed cores</h1>
+  <p class="muted" style="margin:0 0 14px">Cores customers owe us (after an exchange or a sale). Open ones are listed first, owed longest at the top;
+    past the due date is in red. {% if email_on %}The customer's sales rep and the Admins get a reminder email 15 and 30 days after it was owed,
+    and a final one on the due date.{% else %}Reminder emails start once email is set up (Admin → Email).{% endif %}</p>
+  <details class="ow-new panel" {% if form %}open{% endif %}>
+    <summary>+ New owed core</summary>
+    <form method="post" action="/owed-cores/new" class="ow-grid" style="margin-top:10px">
+      <div><label>Customer</label><input name="customer" value="{{ form.customer or '' }}" data-combo="customers" data-strict required autocomplete="off" placeholder="Pick a customer"></div>
+      <div><label>Item / model</label><input name="model" value="{{ form.model or '' }}" required maxlength="200"></div>
+      <div><label>Serial (optional)</label><input name="serial" value="{{ form.serial or '' }}" maxlength="120"></div>
+      <div><label>Repair ticket (RP- or RMA, optional)</label><input name="repair" value="{{ form.repair or '' }}" maxlength="40" placeholder="RP-120326-004 or RMA-10012"></div>
+      <div><label>PO #</label><input name="po" value="{{ form.po or '' }}" maxlength="60"></div>
+      <div><label>RMA #</label><input name="rma" value="{{ form.rma or '' }}" maxlength="60" placeholder="e.g. 7228c"></div>
+      <div><label>Owed since</label><input type="date" name="owed_date" value="{{ form.owed_date or today }}"></div>
+      <div><label>Due date (optional)</label><input type="date" name="due_date" value="{{ form.due_date or '' }}"></div>
+      <div class="wide"><label>Notes</label><input name="notes" value="{{ form.notes or '' }}" maxlength="2000"></div>
+      <button>Add owed core</button>
+    </form>
+  </details>
+  <div class="ow-tabs">
+    {% for key, label in shows %}
+      <a href="/owed-cores?show={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="{% if key == show %}on{% endif %}">{{ label }}{% if key != 'all' %} ({{ tally.get(label, 0) }}){% endif %}</a>
+    {% endfor %}
+  </div>
+  <form class="ow-search" method="get" action="/owed-cores">
+    <input type="hidden" name="show" value="{{ show }}">
+    <input name="q" value="{{ q }}" placeholder="Customer, item, serial, PO, RMA or OC-">
+    <button>Search</button>
+  </form>
+  {% if overdue_n %}
+    <div class="msg">{{ overdue_n }} owed core{{ 's' if overdue_n != 1 }} past the due date.</div>
+  {% endif %}
+  <div class="panel" style="padding:0;overflow:hidden">
+    <div class="tablewrap">
+      <table>
+        <tr><th>Owed core</th><th>Customer</th><th>Item</th><th>Serial</th><th>PO #</th><th>RMA #</th><th>Owed since</th><th>Due</th><th>Days</th><th>15 day</th><th>30 day</th><th>Final</th><th>Status</th></tr>
+        {% for o in items %}
+          <tr>
+            <td style="white-space:nowrap"><a href="/owed-cores/{{ o.id }}"><b>{{ o.code }}</b></a></td>
+            <td>{% if o.client_id %}<a href="/clients/{{ o.client_id }}">{{ o.customer }}</a>{% else %}{{ o.customer or '—' }}{% endif %}</td>
+            <td>{{ o.model or '—' }}{% if o.repair_code %} <span class="muted">· {{ o.repair_code }}</span>{% endif %}</td>
+            <td><span data-copy>{{ o.serial or '' }}</span></td>
+            <td>{{ o.po or '—' }}</td>
+            <td>{{ o.rma or '—' }}</td>
+            <td style="white-space:nowrap">{{ o.owed_date|day if o.owed_date else '—' }}</td>
+            <td style="white-space:nowrap" class="{% if o.overdue %}late{% endif %}">{{ o.due_date|day if o.due_date else '—' }}</td>
+            <td>{{ o.days if o.days is not none else '—' }}</td>
+            <td style="white-space:nowrap">{{ o.rem15_at|day if o.rem15_at else '—' }}</td>
+            <td style="white-space:nowrap">{{ o.rem30_at|day if o.rem30_at else '—' }}</td>
+            <td style="white-space:nowrap">{{ o.remfinal_at|day if o.remfinal_at else '—' }}</td>
+            <td><span class="pill {{ o.status }}">{{ o.status }}</span></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="13" class="muted">No owed cores here.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+
+{% elif mode == 'owed_detail' %}
+  <p class="muted" style="margin:0 0 6px"><a href="/owed-cores">← Owed cores</a></p>
+  <h1 style="margin-bottom:4px"><span data-copy>{{ o.code }}</span> <span class="pill {{ o.status }}">{{ o.status }}</span></h1>
+  <p class="muted" style="margin:0 0 14px">
+    {{ o.model or 'A core' }}{% if o.serial %} · S/N {{ o.serial }}{% endif %} owed by {{ o.customer or 'an unknown customer' }}
+    {% if o.days is not none %}· {{ o.days }} day{{ 's' if o.days != 1 }} so far{% endif %}
+  </p>
+  {% if o.overdue %}
+    <div class="msg">Past its due date ({{ o.due_date|day }}).</div>
+  {% endif %}
+  {% if o.status == 'Archived' %}
+    <div class="msg">Archived when the old sheet was imported: it was still open after more than 6 months.</div>
+  {% endif %}
+
+  <div class="panel">
+    <dl class="facts">
+      <dt>Customer</dt><dd>{% if client %}<a href="/clients/{{ client.id }}">{{ client.client_code }} · {{ client.name }}</a>{% else %}{{ o.customer or '—' }}{% endif %}</dd>
+      <dt>Item</dt><dd>{{ o.model or '—' }}</dd>
+      <dt>Serial</dt><dd>{{ o.serial or '—' }}</dd>
+      <dt>Repair ticket</dt><dd>{% if repair %}<a href="/repairs/{{ repair.id }}">{{ repair.inventory_code or repair.rma }}</a> · {{ repair.stage }}{% else %}—{% endif %}</dd>
+      <dt>PO #</dt><dd>{{ o.po or '—' }}</dd>
+      <dt>RMA #</dt><dd>{{ o.rma or '—' }}</dd>
+      <dt>Owed since</dt><dd>{{ o.owed_date|day if o.owed_date else '—' }}</dd>
+      <dt>Due</dt><dd>{{ o.due_date|day if o.due_date else '—' }}</dd>
+      {% if o.status == 'Received' %}<dt>Received</dt><dd>{{ o.received_date|day if o.received_date else '—' }}{% if core %} · core repair <a href="/cores/{{ core.id }}">{{ core.inventory_code }}</a> ({{ core.stage }}){% endif %}</dd>{% endif %}
+      {% if o.closed_reason and o.status == 'Closed' %}<dt>Closed because</dt><dd>{{ o.closed_reason }}</dd>{% endif %}
+      <dt>Notes</dt><dd>{{ o.notes or '—' }}</dd>
+    </dl>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Reminders</h2>
+    <p class="muted" style="margin:0 0 6px">
+      {% if not email_on %}Email isn't set up, so nothing is sent yet; tick a reminder when you've chased it yourself.
+      {% elif recipients %}Emailed to {{ recipients|join(', ') }} (staff only; never the customer).
+      {% else %}No sales rep or Admin has an email on their account, so reminders can't be sent.{% endif %}
+      Final reminder {% if o.due_date %}on the due date{% else %}{{ final_day }} days after it was owed{% endif %}{% if o.final_due %} ({{ o.final_due|day }}){% endif %}.
+    </p>
+    <form method="post" action="/owed-cores/{{ o.id }}/reminders">
+      <div class="rem">
+        {% for col, label in reminders %}
+          <label><input type="checkbox" name="{{ col }}" value="yes" {% if o[col] %}checked{% endif %}>
+            <span>{{ label }}<small>{{ ('sent ' ~ (o[col]|day)) if o[col] else 'not sent' }}</small></span></label>
+        {% endfor %}
+      </div>
+      <button class="secondary">Save reminder ticks</button>
+    </form>
+  </div>
+
+  {% if o.status == 'Open' %}
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Mark received</h2>
+      <form method="post" action="/owed-cores/{{ o.id }}/receive" class="ow-grid">
+        <div><label>Arrived on</label><input type="date" name="received_date" value="{{ today }}"></div>
+        <div><label>Note (optional)</label><input name="note" maxlength="500" placeholder="Condition, who received it"></div>
+        {% if can_core %}
+          <div class="wide"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="make_core" value="yes" checked style="width:auto;margin:0"> Open a core repair ticket for it (Needs Repair)</label></div>
+          <div><label>Manufacturer</label><input name="manufacturer" data-combo="dl-manufacturers" data-strict autocomplete="off"></div>
+          <div><label>Serial on the unit</label><input name="serial" value="{{ o.serial or '' }}" maxlength="120"></div>
+          <div><label>Location</label><input name="location" data-combo="dl-places" data-strict autocomplete="off" placeholder="Pick a shelf"></div>
+        {% endif %}
+        <button>Mark received</button>
+      </form>
+    </div>
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Close without the core</h2>
+      <form method="post" action="/owed-cores/{{ o.id }}/close" class="ow-grid">
+        <div class="wide"><label>Reason</label><input name="reason" required maxlength="500" placeholder="e.g. customer paid for it instead, waived by sales"></div>
+        <button class="secondary">Close</button>
+      </form>
+    </div>
+  {% else %}
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Reopen</h2>
+      <form method="post" action="/owed-cores/{{ o.id }}/reopen" class="ow-grid">
+        <div class="wide"><label>Reason</label><input name="reason" required maxlength="500"></div>
+        <button class="secondary">Reopen</button>
+      </form>
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Edit</h2>
+    <form method="post" action="/owed-cores/{{ o.id }}/edit" class="ow-grid">
+      <div><label>Customer</label><input name="customer" value="{% if client %}{{ client.client_code }} · {{ client.name }}{% endif %}" data-combo="customers" data-strict autocomplete="off" placeholder="{{ o.customer or 'Pick a customer' }}"></div>
+      <div><label>Item / model</label><input name="model" value="{{ o.model or '' }}" required maxlength="200"></div>
+      <div><label>Serial</label><input name="serial" value="{{ o.serial or '' }}" maxlength="120"></div>
+      <div><label>Repair ticket (RP- or RMA)</label><input name="repair" value="{% if repair %}{{ repair.inventory_code or repair.rma }}{% endif %}" maxlength="40"></div>
+      <div><label>PO #</label><input name="po" value="{{ o.po or '' }}" maxlength="60"></div>
+      <div><label>RMA #</label><input name="rma" value="{{ o.rma or '' }}" maxlength="60"></div>
+      <div><label>Owed since</label><input type="date" name="owed_date" value="{{ (o.owed_date or '')[:10] }}"></div>
+      <div><label>Due date</label><input type="date" name="due_date" value="{{ (o.due_date or '')[:10] }}"></div>
+      <div class="wide"><label>Notes</label><input name="notes" value="{{ o.notes or '' }}" maxlength="2000"></div>
+      <button class="secondary">Save changes</button>
+    </form>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Log</h2>
+    {% for e in entries %}
+      <div class="log-entry"><b>{{ e.text }}</b> <span class="muted">· {{ e.at|daytime }}{% if e.actor %} · {{ e.actor }}{% endif %}</span></div>
+    {% else %}
+      <p class="muted">Nothing logged yet.</p>
+    {% endfor %}
+  </div>
+
+{% elif mode == 'vendor_list' %}
+  <h1 style="margin-bottom:4px">Vendor returns</h1>
+  <div class="ow-kinds">
+    {% for key, x in types.items() %}
+      <a href="/vendor-returns?type={{ key }}" class="{% if key == typ %}on{% endif %}">{{ x.label }} ({{ open_n[key] }})</a>
+    {% endfor %}
+  </div>
+  <p class="muted" style="margin:0 0 14px">
+    {% if typ == 'cores' %}Cores we owe vendors (we got a part or unit and owe them our old one). Open → Shipped (with tracking) → Closed.
+    {% else %}Parts and probes sent back to vendors for credit. Open → Shipped (with tracking) → Credited (credit memo #), or Closed without credit.{% endif %}
+  </p>
+  <datalist id="dl-vendors">{% for x in vendors %}<option value="{{ x }}">{% endfor %}</datalist>
+  <details class="ow-new panel" {% if form %}open{% endif %}>
+    <summary>+ New {{ t.one }}</summary>
+    <form method="post" action="/vendor-returns/new" class="ow-grid" style="margin-top:10px">
+      <input type="hidden" name="type" value="{{ typ }}">
+      <div><label>Vendor</label><input name="vendor" value="{{ form.vendor or '' }}" maxlength="120" data-combo="dl-vendors" autocomplete="off" {% if typ == 'cores' %}required{% endif %}></div>
+      <div><label>Item / model</label><input name="model" value="{{ form.model or '' }}" required maxlength="200"></div>
+      <div><label>Serial</label><input name="serial" value="{{ form.serial or '' }}" maxlength="120"></div>
+      <div><label>PO #</label><input name="po" value="{{ form.po or '' }}" maxlength="60"></div>
+      <div><label>RMA #</label><input name="rma" value="{{ form.rma or '' }}" maxlength="60"></div>
+      <div><label>Date</label><input type="date" name="item_date" value="{{ form.item_date or today }}"></div>
+      {% if typ == 'cores' %}<div><label>Due date (optional)</label><input type="date" name="due_date" value="{{ form.due_date or '' }}"></div>{% endif %}
+      <div><label>Linked record (CC- or CR-, optional)</label><input name="link_code" value="{{ form.link_code or '' }}" maxlength="40"></div>
+      <div class="wide"><label>Notes</label><input name="notes" value="{{ form.notes or '' }}" maxlength="2000"></div>
+      <button>Add</button>
+    </form>
+  </details>
+  <div class="ow-tabs">
+    {% for key, label in shows %}
+      <a href="/vendor-returns?type={{ typ }}&show={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="{% if key == show %}on{% endif %}">{{ label }}{% if key != 'all' %} ({{ tally.get(label, 0) }}){% endif %}</a>
+    {% endfor %}
+  </div>
+  <form class="ow-search" method="get" action="/vendor-returns">
+    <input type="hidden" name="type" value="{{ typ }}">
+    <input type="hidden" name="show" value="{{ show }}">
+    <input name="q" value="{{ q }}" placeholder="Vendor, item, serial, PO, RMA, credit memo, tracking or {{ t.prefix }}-">
+    <button>Search</button>
+  </form>
+  {% if overdue_n %}
+    <div class="msg">{{ overdue_n }} past the due date.</div>
+  {% endif %}
+  <div class="panel" style="padding:0;overflow:hidden">
+    <div class="tablewrap">
+      <table>
+        <tr><th>Record</th><th>Vendor</th><th>Item</th><th>Serial</th><th>PO #</th><th>RMA #</th>{% if typ == 'returns' %}<th>Credit memo</th>{% else %}<th>Due</th>{% endif %}<th>Tracking</th><th>Date</th><th>Days</th><th>Status</th></tr>
+        {% for v in items %}
+          <tr>
+            <td style="white-space:nowrap"><a href="/vendor-returns/{{ v.id }}"><b>{{ v.code }}</b></a></td>
+            <td>{{ v.vendor or '—' }}</td>
+            <td>{{ v.model or '—' }}</td>
+            <td><span data-copy>{{ v.serial or '' }}</span></td>
+            <td>{{ v.po or '—' }}</td>
+            <td>{{ v.rma or '—' }}</td>
+            {% if typ == 'returns' %}<td>{{ v.credit_memo or '—' }}</td>{% else %}<td style="white-space:nowrap" class="{% if v.overdue %}late{% endif %}">{{ v.due_date|day if v.due_date else '—' }}</td>{% endif %}
+            <td>{% if v.tracking %}<span data-copy>{{ v.tracking }}</span>{% else %}—{% endif %}</td>
+            <td style="white-space:nowrap">{{ v.item_date|day if v.item_date else '—' }}</td>
+            <td>{{ v.days if v.days is not none else '—' }}</td>
+            <td><span class="pill {{ v.status }}">{{ v.status }}</span></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="11" class="muted">Nothing here.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+
+{% else %}
+  <p class="muted" style="margin:0 0 6px"><a href="/vendor-returns?type={{ typ }}">← {{ t.label }}</a></p>
+  <h1 style="margin-bottom:4px"><span data-copy>{{ v.code }}</span> <span class="pill {{ v.status }}">{{ v.status }}</span></h1>
+  <p class="muted" style="margin:0 0 14px">{{ t.one|capitalize }}: {{ v.model or 'item' }}{% if v.serial %} · S/N {{ v.serial }}{% endif %}{% if v.vendor %} · {{ v.vendor }}{% endif %}
+    {% if v.days is not none %}· {{ v.days }} day{{ 's' if v.days != 1 }} open{% endif %}</p>
+  {% if v.overdue %}<div class="msg">Past its due date ({{ v.due_date|day }}).</div>{% endif %}
+  {% if v.status == 'Archived' %}<div class="msg">Archived when the old sheet was imported: it was still open after more than 6 months.</div>{% endif %}
+  <div class="panel">
+    <dl class="facts">
+      <dt>Vendor</dt><dd>{{ v.vendor or '—' }}</dd>
+      <dt>Item</dt><dd>{{ v.model or '—' }}</dd>
+      <dt>Serial</dt><dd>{{ v.serial or '—' }}</dd>
+      <dt>PO #</dt><dd>{{ v.po or '—' }}</dd>
+      <dt>RMA #</dt><dd>{{ v.rma or '—' }}</dd>
+      {% if typ == 'returns' %}<dt>Credit memo #</dt><dd>{{ v.credit_memo or '—' }}</dd>{% else %}<dt>Due</dt><dd>{{ v.due_date|day if v.due_date else '—' }}</dd>{% endif %}
+      <dt>Tracking</dt><dd>{% if v.tracking %}<span data-copy>{{ v.tracking }}</span>{% else %}—{% endif %}</dd>
+      <dt>Date</dt><dd>{{ v.item_date|day if v.item_date else '—' }}</dd>
+      <dt>Linked record</dt><dd>{% if link_url %}<a href="{{ link_url }}">{{ link_code }}</a>{% else %}—{% endif %}</dd>
+      <dt>Notes</dt><dd>{{ v.notes or '—' }}</dd>
+    </dl>
+  </div>
+
+  {% if nexts %}
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Next step</h2>
+      {% for to, label in nexts %}
+        <form method="post" action="/vendor-returns/{{ v.id }}/status" class="ow-grid" style="margin-bottom:10px">
+          <input type="hidden" name="to" value="{{ to }}">
+          {% if to == 'Shipped' %}<div><label>Tracking #</label><input name="tracking" value="{{ v.tracking or '' }}" required maxlength="80"></div>{% endif %}
+          {% if to == 'Credited' %}<div><label>Credit memo #</label><input name="credit_memo" value="{{ v.credit_memo or '' }}" required maxlength="60"></div>{% endif %}
+          <div><label>Note (optional)</label><input name="note" maxlength="500"></div>
+          <button {% if to == 'Closed' %}class="secondary"{% endif %}>{{ label }}</button>
+        </form>
+      {% endfor %}
+    </div>
+  {% elif v.status != 'Open' %}
+    <div class="panel">
+      <h2 style="margin:0 0 6px;font-size:17px">Reopen</h2>
+      <form method="post" action="/vendor-returns/{{ v.id }}/status" class="ow-grid">
+        <input type="hidden" name="to" value="Open">
+        <div class="wide"><label>Reason</label><input name="note" required maxlength="500"></div>
+        <button class="secondary">Reopen</button>
+      </form>
+    </div>
+  {% endif %}
+
+  <datalist id="dl-vendors">{% for x in vendors %}<option value="{{ x }}">{% endfor %}</datalist>
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Edit</h2>
+    <form method="post" action="/vendor-returns/{{ v.id }}/edit" class="ow-grid">
+      <div><label>Vendor</label><input name="vendor" value="{{ v.vendor or '' }}" maxlength="120" data-combo="dl-vendors" autocomplete="off"></div>
+      <div><label>Item / model</label><input name="model" value="{{ v.model or '' }}" required maxlength="200"></div>
+      <div><label>Serial</label><input name="serial" value="{{ v.serial or '' }}" maxlength="120"></div>
+      <div><label>PO #</label><input name="po" value="{{ v.po or '' }}" maxlength="60"></div>
+      <div><label>RMA #</label><input name="rma" value="{{ v.rma or '' }}" maxlength="60"></div>
+      <div><label>Credit memo #</label><input name="credit_memo" value="{{ v.credit_memo or '' }}" maxlength="60"></div>
+      <div><label>Tracking #</label><input name="tracking" value="{{ v.tracking or '' }}" maxlength="80"></div>
+      <div><label>Date</label><input type="date" name="item_date" value="{{ (v.item_date or '')[:10] }}"></div>
+      <div><label>Due date</label><input type="date" name="due_date" value="{{ (v.due_date or '')[:10] }}"></div>
+      <div><label>Linked record (CC- or CR-)</label><input name="link_code" value="{{ v.link_code or '' }}" maxlength="40"></div>
+      <div class="wide"><label>Notes</label><input name="notes" value="{{ v.notes or '' }}" maxlength="2000"></div>
+      <button class="secondary">Save changes</button>
+    </form>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Log</h2>
+    {% for e in entries %}
+      <div class="log-entry"><b>{{ e.text }}</b> <span class="muted">· {{ e.at|daytime }}{% if e.actor %} · {{ e.actor }}{% endif %}</span></div>
+    {% else %}
+      <p class="muted">Nothing logged yet.</p>
+    {% endfor %}
+  </div>
+{% endif %}

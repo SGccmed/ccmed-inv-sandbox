@@ -112,12 +112,12 @@ kinds = {(f['filename'].split('FAKE_')[1][:22], f['sheet'].strip()): (f['kind'],
 want = {('Inventory_Ultrasound.xl', 'Location'): 'stock_us', ('Inventory_Ultrasound.xl', 'Count'): 'skip', ('Inventory_Ultrasound.xl', 'Analysis'): 'skip',
         ('11-24_Non_Ultrasound_In', 'Inventory'): 'stock_other', ('Outsourced_Customer_Rep', 'Sheet1'): 'repairs_vendor',
         ('CC_Medical_Outsource_Re', 'Sheet1'): 'cores_vendor', ('Loaners_to_Customers_Co', 'Loaners'): 'loaners', ('Loaners_to_Customers_Co', 'Completed'): 'loaners',
-        ('Customer_Owed_Cores_Cop', 'Customer owed cores'): 'skip', ('Customer_Owed_Cores_Cop', 'Cores owed to Vendor'): 'skip',
-        ('ALL_PARTS_RETURNS_-_SHA', 'Sheet1'): 'skip', ('11-2_Core_Locations_Cop', 'Sheet1'): 'cores_shelf'}
+        ('Customer_Owed_Cores_Cop', 'Customer owed cores'): 'owed_cores', ('Customer_Owed_Cores_Cop', 'Cores owed to Vendor'): 'vendor_cores',
+        ('ALL_PARTS_RETURNS_-_SHA', 'Sheet1'): 'vendor_returns', ('11-2_Core_Locations_Cop', 'Sheet1'): 'cores_shelf'}
 for key, kind in want.items():
     got = next((v for k, v in kinds.items() if k[0].startswith(key[0][:18]) and k[1] == key[1]), None)
     check(got and got[0] == kind, f'{key} detected as {got}, want {kind}')
-check('v1.31' in kinds.get(next(k for k in kinds if k[1] == 'Cores owed to Vendor'), ('', '', ''))[2], 'owed-cores tabs say v1.31')
+check('Totals' in kinds.get(next(k for k in kinds if k[1] == 'Count'), ('', '', ''))[2], 'summary tabs left out with the reason')
 html = page(adm, f'/admin/import/{bid}')
 check('Start the guided import' in html and 'Files and tabs' in html, 'overview page')
 
@@ -178,6 +178,20 @@ m_ = re.search(r'S/N DMUS0003.*?</tr>', html, re.S)
 check(m_ and 'No stock item' not in m_.group(0), 'loan of a stock item from step 1 is linked before anything is saved')
 step(adm, bid, f, go='next')
 step(adm, bid, tab(bid, 'Loaners', 'Completed'), go='next')
+
+# ---- v1.31: owed cores, cores owed to vendors, returns to vendors ----
+f = tab(bid, 'Customer_Owed', 'Customer owed cores')
+counts, html = preview(adm, bid, f)
+check(counts.get('new') == 1 and 'Customer owed cores' in html, f'owed cores preview {counts}')
+step(adm, bid, f, go='next')
+f = tab(bid, 'Customer_Owed', 'Cores owed to Vendor')
+counts, html = preview(adm, bid, f)
+check(counts.get('new') == 1, f'cores owed to vendors preview {counts}')
+step(adm, bid, f, go='next')
+f = tab(bid, 'ALL_PARTS', 'Sheet1')
+counts, html = preview(adm, bid, f)
+check(counts.get('new') == 1, f'returns to vendors preview {counts}')
+step(adm, bid, f, go='next')
 check(saved() == before, 'every step checked and still nothing saved')
 
 # ---- Review & import ----
@@ -248,6 +262,14 @@ check(L('DMLN0003')['status'] == 'Archived', 'stale open loan archived')
 check(L('DMUS0008')['status'] == 'Returned' and L('DMUS0008')['rep'] == 'Zed', 'returned loan; unknown rep kept as text')
 check(L('DMLN0006') and L('DMLN0006')['status'] == 'Returned' and L('DMLN0006')['customer'] == 'Completed Clinic', 'Completed tab imported')
 check(re.match(r'LN-\d{5}$', L('DMUS0003')['code']), 'loan codes LN-')
+oc = q1("SELECT * FROM owed_cores WHERE rma='1c'")
+check(oc and oc['status'] == 'Open' and oc['client_id'] == dv and oc['code'].startswith('OC-') and oc['model'] == 'x5-1c' and oc['po'] == 'PO-1',
+      'owed core imported for the customer')
+check(oc and oc['rem15_at'] and not oc['rem30_at'] and not oc['remfinal_at'], '15 day EM on the sheet counts as sent')
+vo = q1("SELECT * FROM vendor_items WHERE kind='core' AND import_key IS NOT NULL")
+check(vo and vo['code'].startswith('VO-') and vo['vendor'] == 'Fake Parts Co' and vo['po'] == '5606' and vo['status'] == 'Open', 'core owed to a vendor imported')
+vr = q1("SELECT * FROM vendor_items WHERE kind='return' AND import_key IS NOT NULL")
+check(vr and vr['code'].startswith('VR-') and vr['status'] == 'Credited' and vr['credit_memo'] == 'CR1' and vr['serial'] == 'DMRT0001', 'credited return imported')
 check(q1('SELECT finished_at FROM import_batches WHERE id=?', bid)[0], 'upload marked imported')
 
 # ---- Import log ----
@@ -269,9 +291,10 @@ html = page(adm, f'/admin/import/{bid2}/customers')
 check('Do you mean <b>' not in html and html.count('Matches CL-') == 7, 're-import: every customer name matches now (decisions remembered)')
 n_clients = q1('SELECT COUNT(*) FROM clients')[0]
 for part, sheet in (('Inventory_Ultrasound', 'Location'), ('Non_Ultrasound', 'Inventory'), ('Core_Locations', None), ('Outsourced_Customer', None),
-                    ('CC_Medical_Outsource', None), ('Loaners', 'Loaners'), ('Loaners', 'Completed')):
+                    ('CC_Medical_Outsource', None), ('Loaners', 'Loaners'), ('Loaners', 'Completed'),
+                    ('Customer_Owed', 'Customer owed cores'), ('Customer_Owed', 'Cores owed to Vendor'), ('ALL_PARTS', None)):
     g_ = tab(bid2, part, sheet)
-    if part in ('Outsourced_Customer', 'CC_Medical_Outsource', 'Loaners'):
+    if part in ('Outsourced_Customer', 'CC_Medical_Outsource', 'Loaners', 'Customer_Owed', 'ALL_PARTS'):
         counts, _ = preview(adm, bid2, g_)
         check(not counts.get('new') and not counts.get('archive'), f're-import {part} {sheet}: nothing new {counts}')
     step(adm, bid2, g_, go='save')

@@ -106,9 +106,10 @@ def build(out):
             [None, 'closed', None, 'Completed Clinic', None, 'L2-9-D', 'DMLN0006', 'yes ', "rec'd 6/30"],
         ]),
     ]))
-    # Not imported yet (v1.28) and reference sheets.
+    # Owed cores, cores owed to vendors, returns to vendors (imported since v1.31).
     names.append(book(out / 'FAKE_Customer_Owed_Cores_Copy.xlsx', [
-        ('Customer owed cores', [['Date ', 'Status ', 'Customer ', 'PO#', 'RMA#', 'Item', 'Due Date', 'Notes '], [ago(5), 'Open', 'Demo Valley Imaging', 'PO-1', '1c', 'x5-1c', ago(-10)]]),
+        ('Customer owed cores', [['Date ', 'Status ', 'Customer ', 'PO#', 'RMA#', 'Item', 'Due Date', 'Notes ', '15 day EM'],
+                                 [ago(20), 'Open', 'Demo Valley Imaging', 'PO-1', '1c', 'x5-1c', ago(-10), None, 'x']]),
         ('Cores owed to Vendor', [['Date ', 'Status ', 'Vendor ', 'PO#', 'ITEM', 'DUE DATE'], [ago(5), 'Open', 'Fake Parts Co', 5606, 'Panel', ago(-10)]]),
     ]))
     names.append(book(out / 'FAKE_ALL_PARTS_RETURNS_-_SHARED_Copy.xlsx', [

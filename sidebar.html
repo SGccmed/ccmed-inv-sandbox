@@ -460,7 +460,7 @@
   {% set sb_inv_here = sb_path.startswith('/inventory') or sb_path.startswith('/unit/') or sb_path.startswith('/loaners') %}
   {% set sb_rep_here = sb_path.startswith('/repairs') or sb_path.startswith('/cores') %}
   {% set sb_ref_here = sb_path.startswith('/clients') or (sb_path.startswith('/products') and not sb_path.startswith('/products/admin')) %}
-  {% set sb_ship_here = sb_path.startswith('/shipping') %}
+  {% set sb_ship_here = sb_path.startswith('/shipping') or sb_path.startswith('/owed-cores') or sb_path.startswith('/vendor-returns') %}
   {% set sb_adm_here = sb_path.startswith('/users') or sb_path.startswith('/products/admin') or sb_path.startswith('/admin/errors') or sb_path.startswith('/admin/import') %}
   <div class="ccm-top">
     <a href="/" class="ccm-brand" title="CC Medical · Home"><span class="ccm-full ccm-logo"><img src="/assets/ccmed-logo.svg" alt="CC Medical"></span><span class="ccm-short ccm-logo"><img src="/assets/ccmed-mark.svg" alt="CC Medical"></span></a>
@@ -525,6 +525,10 @@
           <div class="ccm-sub-title">Shipping</div>
           {% if can('shipping_view') %}
             <a class="ccm-link {% if sb_path.startswith('/shipping') %}on{% endif %}" href="/shipping"><span>Shipping queue</span>{% if sb_n.ship %}<span class="ccm-count" title="Repairs ready to ship">{{ sb_n.ship }}</span>{% endif %}</a>
+          {% endif %}
+          {% if can('owed_manage') %}
+            <a class="ccm-link {% if sb_path.startswith('/owed-cores') %}on{% endif %}" href="/owed-cores"><span>Owed cores</span>{% if sb_n.get('owed') %}<span class="ccm-count {% if sb_n.get('owed_late') %}red{% endif %}" title="Open owed cores{% if sb_n.get('owed_late') %}, {{ sb_n.owed_late }} past due{% endif %}">{{ sb_n.owed }}</span>{% endif %}</a>
+            <a class="ccm-link {% if sb_path.startswith('/vendor-returns') %}on{% endif %}" href="/vendor-returns"><span>Vendor returns</span>{% if sb_n.get('vendor') %}<span class="ccm-count" title="Open or shipped, not closed yet">{{ sb_n.vendor }}</span>{% endif %}</a>
           {% endif %}
         </div>
       </div>

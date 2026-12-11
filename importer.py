@@ -16,11 +16,11 @@ The v1.27 description below still holds for what each step does with a row:
 
 1. Upload one sheet or several at once. Every tab of every file becomes one step; its kind (ultrasound stock, other
    stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners) is guessed from the file name
-   and the column names, and can be changed. Tabs that aren't imported yet (owed cores, parts/vendor returns: v1.31)
-   or that hold only totals are skipped with the reason shown.
+   and the column names, and can be changed (v1.31 adds customer owed cores, cores owed to vendors and returns to
+   vendors). Tabs that hold only totals or reference lists are skipped with the reason shown.
 2. The steps run in a fixed order: stock → cores on shelves → customers → repairs at vendors → our items at
-   vendors → loaners, so later steps can link to what earlier ones made. A step opens once the ones before it are
-   imported or skipped.
+   vendors → loaners → owed cores → cores owed to vendors → returns to vendors (v1.31), so later steps can link to
+   what earlier ones made. A step opens once the ones before it are imported or skipped.
 3. Each step: **Columns** (which sheet column fills which field, with sample values; location values are mapped
    to the location list) and **Preview** (every row marked New, Already here, Link, Archive, Problem or Skip,
    with the reason). Nothing is saved until "Import". The column choices are remembered for the next sheet of
@@ -56,6 +56,7 @@ import choices
 from auth import simple_page
 from clients import create_client, log as client_log, serial_key, squash
 import loaners as LN
+import owed as OW
 import product_database as PD
 
 STALE_DAYS = 183            # "older than 6 months" (owner, Dec 4, 2026)
@@ -144,13 +145,41 @@ KINDS = {
                    ('model', 'Item / model', True, ['item', 'model']), ('serial', 'Serial', False, ['serial', 'serial number', 'sn']),
                    ('notes', 'Notes', False, ['notes', 'note'])],
         'about': 'Loans to customers: become loaner records (LN-), linked to the stock item with the same serial.'},
+    # v1.31: the three trackers in owed.py
+    'owed_cores': {
+        'label': 'Customer owed cores', 'order': 8, 'names': ['customer owed cores', 'owed cores'],
+        'fields': [('date', 'Date owed', False, ['date']), ('status', 'Status', True, ['status', 'satus']),
+                   ('customer', 'Customer', True, ['customer']), ('po', 'PO #', False, ['po#', 'po', 'po #']),
+                   ('rma', 'RMA #', False, ['rma#', 'rma', 'rma #']), ('model', 'Item / model', True, ['item', 'model']),
+                   ('due', 'Due date', False, ['due date', 'due']), ('notes', 'Notes', False, ['notes', 'note']),
+                   ('notes2', 'More notes', False, ['notes', 'note']),
+                   ('rem15', '15 day email', False, ['15 day em', '15 day email', '15 day']),
+                   ('rem30', '30 day email', False, ['30 day em', '30 day email', '30 day']),
+                   ('remfinal', 'Final email', False, ['final em', 'final email', 'final'])],
+        'about': 'Cores customers owe us: owed core records (OC-). Anything in the 15 day / 30 day / Final EM columns counts as '
+                 'that reminder already sent, so the app won\'t send it again.'},
+    'vendor_cores': {
+        'label': 'Cores owed to vendors', 'order': 9, 'names': ['cores owed to vendor'],
+        'fields': [('date', 'Date', False, ['date']), ('status', 'Status', True, ['status', 'satus']),
+                   ('vendor', 'Vendor', True, ['vendor', 'repair vendor']), ('po', 'PO #', False, ['po#', 'po', 'po #']),
+                   ('model', 'Item', True, ['item', 'model']), ('due', 'Due date', False, ['due date', 'due']),
+                   ('tracking', 'Tracking back to vendor', False, ['tracking back to vendor', 'tracking']),
+                   ('notes', 'Notes', False, ['notes', 'note'])],
+        'about': 'Cores we owe vendors: VO- records (Open, Shipped when there is tracking, Closed).'},
+    'vendor_returns': {
+        'label': 'Returns to vendors', 'order': 10, 'names': ['parts returns', 'vendor returns'],
+        'fields': [('date', 'Date', False, ['date']), ('status', 'Status', True, ['status', 'satus']),
+                   ('vendor', 'Vendor', False, ['vendor']), ('po', 'PO #', False, ['po#', 'po', 'po #']),
+                   ('rma', 'RMA #', False, ['rma#', 'rma', 'rma #']),
+                   ('credit_memo', 'Credit memo #', False, ['credit memo', 'credit memo #', 'credit memo#']),
+                   ('model', 'Model', True, ['model', 'probe model', 'item']), ('serial', 'Serial', False, ['sn', 'serial', 'serial number']),
+                   ('tracking', 'Tracking', False, ['tracking']), ('notes', 'Notes', False, ['notes', 'note'])],
+        'about': 'Parts and probes sent back for credit: VR- records (Credited with the credit memo #).'},
 }
 CUSTOMERS_ORDER = 4
+CUSTOMER_KINDS = ('repairs_vendor', 'loaners', 'owed_cores')    # steps that need the Customers step first
 # Tabs we recognise but don't import (yet).
-PARKED = [(['customer owed cores', 'owed cores'], 'Customer owed cores: a tracker coming in v1.31'),
-          (['cores owed to vendor'], 'Cores owed to vendors: a tracker coming in v1.31'),
-          (['parts returns', 'vendor returns'], 'Returns to vendors for credit: a tracker coming in v1.31'),
-          (['where to send'], 'Which vendor repairs what: reference only, not imported')]
+PARKED = [(['where to send'], 'Which vendor repairs what: reference only, not imported')]
 KIND_CHOICES = [(k, v['label']) for k, v in sorted(KINDS.items(), key=lambda kv: kv[1]['order'])] + [('skip', "Don't import")]
 
 VENDORS = {'2d': '2D', 'gurus': 'Gurus', 'lenard': 'Lenard', 'acertara': 'Acertara', 'probo': 'Probo', 'sentinelimaging': 'Sentinel Imaging',
@@ -318,12 +347,14 @@ def detect(filename, sheet, headers):
     hs = {hkey(h) for h in headers if h is not None}
     if tab in ('count', 'analysis') or (tab == 'count' and len(hs) <= 4):
         return 'skip', 'Totals or a count, not records: not imported'
+    # The tab's own name first (v1.31: "Cores owed to Vendor" is a tab of the owed-cores file), then the file name.
     # Longest matching name wins ("non ultrasound inventory" is other stock, not "ultrasound inventory").
-    named = sorted(((len(w), kind) for kind, k in KINDS.items() for w in k['names'] if w in name), reverse=True)
-    for _, kind in named:
-        k = KINDS[kind]
-        if kind == 'cores_shelf' or sum(1 for f in k['fields'] if any(a in hs for a in f[3])) >= 2:
-            return kind, ''
+    for source in (tab, name):
+        named = sorted(((len(w), kind) for kind, k in KINDS.items() for w in k['names'] if w in source), reverse=True)
+        for _, kind in named:
+            k = KINDS[kind]
+            if kind == 'cores_shelf' or sum(1 for f in k['fields'] if any(a in hs for a in f[3])) >= 2:
+                return kind, ''
     best, score = 'skip', 1
     for kind, k in KINDS.items():
         s = sum(1 for f in k['fields'] if any(a in hs for a in f[3]))
@@ -443,7 +474,7 @@ def customer_groups(c, files):
     names = Counter()
     spell = {}
     for f in files:
-        if f['kind'] not in ('repairs_vendor', 'loaners') or f['state'] == 'skipped':
+        if f['kind'] not in CUSTOMER_KINDS or f['state'] == 'skipped':
             continue
         col = json.loads(f['mapping'] or '{}').get('fields', {}).get('customer')
         if col is None:
@@ -562,7 +593,8 @@ def evaluate(ctx, f):
     rows = json.loads(f['cells'] or '[]')
     first = (f['header_row'] or 0) + 2           # spreadsheet row number of the first data row
     return {'stock_us': eval_stock, 'stock_other': eval_stock, 'cores_shelf': eval_cores_shelf, 'repairs_vendor': eval_repairs,
-            'cores_vendor': eval_cores_vendor, 'loaners': eval_loaners}[kind](ctx, kind, rows, mapping, options, first)
+            'cores_vendor': eval_cores_vendor, 'loaners': eval_loaners, 'owed_cores': eval_owed, 'vendor_cores': eval_vendor,
+            'vendor_returns': eval_vendor}[kind](ctx, kind, rows, mapping, options, first)
 
 
 def eval_stock(ctx, kind, rows, m, opts, first):
@@ -886,6 +918,129 @@ def eval_loaners(ctx, kind, rows, m, opts, first):
     return out
 
 
+REMINDER_COLS = (('rem15', 'rem15_at'), ('rem30', 'rem30_at'), ('remfinal', 'remfinal_at'))
+
+
+def eval_owed(ctx, kind, rows, m, opts, first):
+    """v1.31: Customer owed cores -> OC- records. Reminder columns with anything in them count as sent."""
+    c, out, seen = ctx.c, [], set()
+    for i, r in enumerate(rows):
+        n = first + i
+        model = txt(get(r, m, 'model'))
+        name = txt(get(r, m, 'customer'))
+        if not model and not name:
+            continue
+        msgs, notes = [], []
+        d = as_date(get(r, m, 'date'))
+        due = as_date(get(r, m, 'due'))
+        raw_status = txt(get(r, m, 'status'))
+        is_open = open_status(raw_status)
+        po, rma = txt(get(r, m, 'po')), txt(get(r, m, 'rma'))
+        for k in ('notes', 'notes2'):
+            if txt(get(r, m, k)):
+                notes.append(txt(get(r, m, k)))
+        stamps = {}
+        for k, col in REMINDER_COLS:
+            v = get(r, m, k)
+            if txt(v) and txt(v).lower() not in ('no', 'n', '-', 'n/a', 'na'):
+                day = as_date(v)
+                stamps[col] = (day + 'T12:00:00+00:00') if day else now_iso()
+        key = f'owed|{squash(name)}|{d}|{squash(po)}|{squash(rma)}|{squash(model)}'
+        what = f'{name} · {model}' + (f' · PO {po}' if po else '') + (f' · owed {d}' if d else '')
+        if key in seen:
+            out.append({'n': n, 'action': 'skip', 'what': what, 'msgs': ['The same row is already in this sheet'], 'rec': None, 'key': key, 'diffs': []})
+            continue
+        seen.add(key)
+        if not name:
+            out.append({'n': n, 'action': 'problem', 'what': what, 'msgs': ['No customer'], 'rec': None, 'key': key, 'diffs': []})
+            continue
+        client = customer_for(ctx, name)
+        if client is None:
+            out.append({'n': n, 'action': 'problem', 'what': what, 'msgs': [f'Customer "{name}" not decided yet (Customers step)'], 'rec': None, 'key': key, 'diffs': []})
+            continue
+        if is_open is None:
+            msgs.append(f'Status "{raw_status}" read as closed')
+            is_open = False
+        action = 'new'
+        if is_open:
+            status = 'Open'
+            if stale(d):
+                status, action = 'Archived', 'archive'
+                msgs.append('Open for more than 6 months: archived')
+            elif not d:
+                msgs.append('Open with no date owed (no reminders until one is set)')
+        else:
+            status = 'Received' if 'receiv' in raw_status.lower() else 'Closed'
+            msgs.append('Closed on the sheet: kept as history')
+        old = c.execute('SELECT id, code, status FROM owed_cores WHERE import_key=?', (key,)).fetchone()
+        if old is not None:
+            diffs = [f'status: app {old["status"]}, sheet {status}'] if old['status'] != status else []
+            out.append({'n': n, 'action': 'exists', 'what': what, 'msgs': [f'Already in the app as {old["code"]}'],
+                        'rec': {'url': f'/owed-cores/{old["id"]}', 'label': old['code']}, 'key': key, 'diffs': diffs})
+            continue
+        out.append({'n': n, 'action': action, 'what': what, 'msgs': msgs, 'key': key, 'diffs': [],
+                    'rec': {'client_id': client['id'], 'po': po, 'rma': rma, 'model': model, 'date': d, 'due': due, 'status': status,
+                            'stamps': stamps, 'notes': '; '.join(notes)}})
+    return out
+
+
+def eval_vendor(ctx, kind, rows, m, opts, first):
+    """v1.31: Cores owed to vendors (VO-) and returns to vendors for credit (VR-)."""
+    c, out, seen = ctx.c, [], set()
+    vendors = common_spellings(rows, m['fields'].get('vendor'))
+    vkind = 'core' if kind == 'vendor_cores' else 'return'
+    for i, r in enumerate(rows):
+        n = first + i
+        model = txt(get(r, m, 'model'))
+        serial, raw_serial = extract_serial(get(r, m, 'serial'))
+        if not model and not serial:
+            continue
+        msgs, notes = [], []
+        d = as_date(get(r, m, 'date'))
+        due = as_date(get(r, m, 'due'))
+        raw_status = txt(get(r, m, 'status'))
+        is_open = open_status(raw_status)
+        vendor = vendor_name(get(r, m, 'vendor'), vendors)
+        po, rma, memo, tracking = txt(get(r, m, 'po')), txt(get(r, m, 'rma')), txt(get(r, m, 'credit_memo')), txt(get(r, m, 'tracking'))
+        if txt(get(r, m, 'notes')):
+            notes.append(txt(get(r, m, 'notes')))
+        if raw_serial:
+            notes.append(f'Serial as written: {raw_serial}')
+        if vkind == 'core':
+            key = f'vcore|{squash(vendor)}|{d}|{squash(po)}|{squash(model)}'
+        else:
+            key = f'vret|{d}|{squash(po)}|{squash(rma)}|{serial_key(serial)}|{squash(model)}'
+        what = (f'{vendor} · ' if vendor else '') + model + (f' · S/N {serial}' if serial else '') + (f' · PO {po}' if po else '')
+        if key in seen:
+            out.append({'n': n, 'action': 'skip', 'what': what, 'msgs': ['The same row is already in this sheet'], 'rec': None, 'key': key, 'diffs': []})
+            continue
+        seen.add(key)
+        if vkind == 'core' and not vendor:
+            msgs.append('No vendor')
+        if is_open is None:
+            msgs.append(f'Status "{raw_status}" read as closed')
+            is_open = False
+        action = 'new'
+        if is_open:
+            status = 'Shipped' if tracking else 'Open'
+            if stale(d):
+                status, action = 'Archived', 'archive'
+                msgs.append('Open for more than 6 months: archived')
+        else:
+            status = 'Credited' if (vkind == 'return' and ('credit' in raw_status.lower() or memo)) else 'Closed'
+            msgs.append('Closed on the sheet: kept as history')
+        old = c.execute('SELECT id, code, status FROM vendor_items WHERE import_key=?', (key,)).fetchone()
+        if old is not None:
+            diffs = [f'status: app {old["status"]}, sheet {status}'] if old['status'] != status else []
+            out.append({'n': n, 'action': 'exists', 'what': what, 'msgs': [f'Already in the app as {old["code"]}'],
+                        'rec': {'url': f'/vendor-returns/{old["id"]}', 'label': old['code']}, 'key': key, 'diffs': diffs})
+            continue
+        out.append({'n': n, 'action': action, 'what': what, 'msgs': msgs, 'key': key, 'diffs': [],
+                    'rec': {'kind': vkind, 'vendor': vendor, 'po': po, 'rma': rma, 'credit_memo': memo, 'model': model, 'serial': serial,
+                            'tracking': tracking, 'date': d, 'due': due, 'status': status, 'notes': '; '.join(notes)}})
+    return out
+
+
 # ---------------------------------------------------------------- saving
 def backup_copy(db_path, bid):
     """Copy the database (accounts left out) to backups/before-import-<batch>-<time>.db; returns the file name."""
@@ -994,6 +1149,20 @@ def apply_rows(ctx, f, rows, code_maker):
             LN.log(c, lid, f"Imported from {f['filename']} ({f['sheet']}, row {row['n']})" + ('. ' + '; '.join(row['msgs']) if row['msgs'] else ''), actor)
             code = c.execute('SELECT code FROM loaners WHERE id=?', (lid,)).fetchone()[0]
             url, label = f'/loaners/{lid}', code
+        elif a in ('new', 'archive') and kind == 'owed_cores':
+            client = c.execute('SELECT id, name FROM clients WHERE id=?', (rec['client_id'],)).fetchone()
+            oid = OW.create_owed(c, client=client, po=rec['po'], rma=rec['rma'], model=rec['model'], owed_date=rec['date'], due_date=rec['due'],
+                                 status=rec['status'], notes=rec['notes'], stamps=rec['stamps'], actor=actor, import_key=row['key'], when=created)
+            OW.log_owed(c, oid, f"Imported from {f['filename']} ({f['sheet']}, row {row['n']})" + ('. ' + '; '.join(row['msgs']) if row['msgs'] else ''), actor)
+            label = c.execute('SELECT code FROM owed_cores WHERE id=?', (oid,)).fetchone()[0]
+            url = f'/owed-cores/{oid}'
+        elif a in ('new', 'archive') and kind in ('vendor_cores', 'vendor_returns'):
+            vid = OW.create_vendor(c, rec['kind'], vendor=rec['vendor'], po=rec['po'], rma=rec['rma'], credit_memo=rec['credit_memo'], model=rec['model'],
+                                   serial=rec['serial'], tracking=rec['tracking'], item_date=rec['date'], due_date=rec['due'], status=rec['status'],
+                                   notes=rec['notes'], actor=actor, import_key=row['key'], when=created)
+            OW.log_vendor(c, vid, f"Imported from {f['filename']} ({f['sheet']}, row {row['n']})" + ('. ' + '; '.join(row['msgs']) if row['msgs'] else ''), actor)
+            label = c.execute('SELECT code FROM vendor_items WHERE id=?', (vid,)).fetchone()[0]
+            url = f'/vendor-returns/{vid}'
         elif a == 'exists':
             url, label = (rec or {}).get('url'), (rec or {}).get('label')
         c.execute('INSERT INTO import_results(batch_id, file_id, row_no, action, record_url, record_label, message) VALUES (?,?,?,?,?,?,?)',
@@ -1086,7 +1255,7 @@ def plan_steps(batch, files):
     items = [{'type': 'file', 'order': KINDS[f['kind']]['order'], 'f': f, 'key': f'f{f["id"]}',
               'label': KINDS[f['kind']]['label'], 'confirmed': bool(json.loads(f['options'] or '{}').get('confirmed'))}
              for f in files if f['kind'] in KINDS and f['state'] != 'skipped']
-    if any(s['f']['kind'] in ('repairs_vendor', 'loaners') for s in items):
+    if any(s['f']['kind'] in CUSTOMER_KINDS for s in items):
         items.append({'type': 'customers', 'order': CUSTOMERS_ORDER, 'f': None, 'key': 'customers', 'label': 'Customers',
                       'confirmed': batch['customer_picks'] is not None})
     items.sort(key=lambda s: (s['order'], s['f']['id'] if s['f'] else 0))

@@ -14,7 +14,7 @@ The **home page** (click **CC Medical** at the top left of any page) has a big s
 - **Inventory** (box): **+ New Inventory** (receiving; Admins and Shipping), then Inventory, which opens Active stock, with a drop-down to switch to Sold or All. **Loaners**, **Rental**, **Pending** and **Needs Review** show how many items each holds; Pending turns yellow and Needs Review red when they have any.
 - **Repairs** (wrench): **+ New Report** (v1.25 as + New repair quote; Admins, Sales, Technicians), **+ New Repair Ticket** (v1.30) and **Repairs**, one page with **Customer repairs | Core repairs** at the top; its count is open tickets plus open cores.
 - **Reference** (file cabinet): Customers, Product Database.
-- **Shipping** (truck): the **Shipping queue**: repairs ready to ship (with a count), repairs returning from a partner (Inbound), items out on loan or rental, and placeholders for stock orders and expected arrivals until the Shipping rework.
+- **Shipping** (truck): the **Shipping queue**: repairs ready to ship (with a count), repairs returning from a partner (Inbound), items out on loan or rental, and placeholders for stock orders and expected arrivals until the Shipping rework. **Owed cores** and **Vendor returns** (v1.31; not technicians): the count on Owed cores is open ones, red when any is past due.
 - **Admin** (gear, Admins only): Users, Admin Mode, Error log (v1.24), Email (v1.29), Import data (v1.27).
 - **Account** (person): who you're signed in as, Change password, Email (v1.25), View as, Sign out.
 
@@ -54,6 +54,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `mail.py` | **Email** (v1.29): sending through Microsoft 365, Admin → Email (settings check, test email, sending log), stock request emails |
 | `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
+| `owed.py`, `owed.html` | **Owed cores** and **Vendor returns** (v1.31): owed core records with staff reminder emails, cores owed to vendors, returns to vendors for credit |
 | `costs.py` | Cost adjustments (Admins): corrects a cost or quoted price with a required reason, keeps the history |
 | `cores.py` | Core repairs: ticket updates, statuses, costs, converting to stock |
 | `formatting.py` | Pacific-time dates ("Oct 30, 2026"), safe display of rich text notes, work hours, sortable column headers |
@@ -87,6 +88,7 @@ Each account has one or more roles. The full rules are in `PERMISSIONS` in `auth
 - **SuperAdmin**: everything, plus Admin accounts and database backups. Restoring a file that contains accounts replaces the accounts too.
 - **Admin**: all inventory, customers, catalog and settings, linking customers to Salesforce, restoring the database (data only; accounts are kept). Manages Sales, Shipping and Technician accounts.
 - Admins and SuperAdmins also run **Import data** (v1.27).
+- Admins, SuperAdmins, Sales and Shipping see and edit **Owed cores** and **Vendor returns** (v1.31); technicians don't.
 - **Sales**: customers, repair tickets, repair pricing and approvals, inventory lookups and purchase costs; writes repair reports while they're drafts and fills in the quote (v1.25).
 - **Shipping**: receiving, shelf moves, repair tickets, shipping repairs back (Ready to Ship to Shipped) and closing them once shipped.
 - **Technician**: repair evaluation and repair work, ticket updates on repairs and cores (can enter parts costs but not see amounts), shelf moves, opening their own repair tickets (assigned to themselves). Can read the Product Database, Active and All lists, but has no Sold, Loaners or Rental lists; a single record still opens from search results or a serial alert. On a repair ticket a technician edits eval findings, location, assignment and updates; serial, model, part number, manufacturer, customer and RMA corrections are for Shipping, Sales or Admin. No costs or prices.
@@ -107,6 +109,16 @@ Every loan is a record (LN-00001): the customer, the sales rep, the estimate num
 - A customer's page has a **Loaners** tab, and a stock item's page shows its open loan and earlier ones.
 - Loans brought in from the old Loaners sheet keep the sheet's details; a loan that was still open after more than 6 months comes in as **Archived**.
 
+## Owed cores and vendor returns (since v1.31)
+
+Three trackers that replace the old owed-cores and returns sheets, in the sidebar's Shipping group. Each works like Loaners: a list with status tabs and a search, and a record page with its details, the next step, an Edit box and a log of every change.
+
+- **Owed cores** (OC-00001): a customer owes us a core, e.g. after an exchange. Customer, item, serial, optional repair ticket (RP- code or RMA), PO #, RMA #, the day it was owed and an optional due date. Add one with **+ New owed core** at the top of the list. Open ones are listed first, owed longest at the top; past the due date is in red.
+- **Reminder emails, staff only:** the customer's sales rep and the Admins get an email 15 days and 30 days after the day it was owed, and a final one on the due date (or 45 days after it was owed when there's no due date). Each goes once. Nothing is ever emailed to the customer. The list shows when each was sent (like the old 15 day / 30 day / Final EM columns), and they can be ticked by hand on the record (unticking one sends it again when due). Emails need Admin → Email set up. The check runs at most once an hour when someone uses the site, so on the free plan (which sleeps) reminders can be late; on the paid plan they're on time.
+- **Mark received** when the core arrives; Admins and Shipping can open a core repair ticket (Needs Repair) for it at the same time. **Close without the core** needs a reason (e.g. the customer paid for it). Either can be reopened with a reason.
+- **Vendor returns** has two tabs. **Cores owed to vendors** (VO-00001): we owe a vendor our old core; Open → **Mark shipped** (tracking # required) → Closed. **Returns to vendors** (VR-00001): parts or probes sent back for credit; Open → Mark shipped → **Mark credited** (credit memo # required) or Close without credit. Either can link to one of our stock items or cores by its CC- or CR- code.
+- Records brought in from the old sheets keep the sheet's details; one still open after more than 6 months comes in as **Archived**.
+
 ## Import data (since v1.27; guided import since v1.28)
 
 **Admin → Import data** (Admins and SuperAdmins) is the one place to bring data in: the old **Excel sheets**, or a whole **database file** (.db: a backup from this site, or `demo_inventory.db`). Restore database moved here from Admin Mode in v1.28.
@@ -115,7 +127,7 @@ Every loan is a record (LN-00001): the customer, the sales rep, the estimate num
 
 **Excel sheets: a guided import. Nothing is saved until the last step.**
 
-1. **Overview.** Each tab is matched to what it holds, from the file name and its columns: ultrasound stock, other (non-ultrasound) stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners. Change the match, or leave a tab out. Owed cores and returns to vendors aren't imported yet (v1.31); summary tabs (Count, Analysis) are left out. Tiles show the rows that are **✓ ready**, the **⚑ check** ones (yellow: "Do you mean …?", a missing cost, an old record), the **⚑ problems** (red: left out unless fixed) and tabs with **no changes** (yellow: every row is already in the app; is it the latest file?).
+1. **Overview.** Each tab is matched to what it holds, from the file name and its columns: ultrasound stock, other (non-ultrasound) stock, cores on shelves, customer repairs at vendors, our items at vendors, loaners, customer owed cores, cores owed to vendors, returns to vendors (v1.31). Change the match, or leave a tab out. Summary tabs (Count, Analysis) are left out. On the owed-cores tab, anything in the 15 day / 30 day / Final EM columns counts as that reminder already sent, so the app won't send it again. Tiles show the rows that are **✓ ready**, the **⚑ check** ones (yellow: "Do you mean …?", a missing cost, an old record), the **⚑ problems** (red: left out unless fixed) and tabs with **no changes** (yellow: every row is already in the app; is it the latest file?).
 2. **One step per tab**, in a set order (stock → cores on shelves → customers → repairs at vendors → our items at vendors → loaners) so later sheets link to what earlier ones bring in:
    - **Issues** at the top, each with its choice: **Import it** or **Leave this row out**. Red problems are left out (fix them in the sheet and upload again, or add them by hand later).
    - **Fields and a sample:** each sheet column and the field it fills, with the first rows of the sheet underneath, plus what each location value means (SOLD, LOANER, PENDING, a shelf, or keep as typed). Tick **The fields and samples look right** to go on. Column choices are remembered for the next import.
@@ -338,7 +350,7 @@ Never enter real customer or inventory data while on the free plan.
 python seed_demo.py
 ```
 
-This builds `demo_inventory.db`: 67 stock items, 8 cores, 21 repair tickets (every stage and path), 11 customers, 28 products and a loan record for each item on loan (v1.27), all fake. It has no user accounts, so restoring it keeps the current logins.
+This builds `demo_inventory.db`: 67 stock items, 8 cores, 21 repair tickets (every stage and path), 11 customers, 28 products a loan record for each item on loan (v1.27), and 3 owed cores and 4 vendor returns (v1.31; every reminder on them already marked sent, so restoring the demo data emails no one), all fake. It has no user accounts, so restoring it keeps the current logins.
 
 ## Run it on your own computer (Windows)
 

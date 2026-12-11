@@ -98,6 +98,7 @@ PERMISSIONS = {
     "mail_admin":     {_SA, _A},              # v1.29: Admin → Email (settings check, test email, sending log; mail.py)
     "import_data":    {_SA, _A},              # v1.27: Admin → Import data (old Excel sheets, preview first; importer.py)
     "loaner_manage":  {_SA, _A, _S, _SH},     # v1.27: loan an item out, edit a loan, mark it returned (loaners.py)
+    "owed_manage":    {_SA, _A, _S, _SH},     # v1.31: owed cores, cores owed to vendors, returns to vendors (owed.py)
 }
 
 
@@ -377,6 +378,12 @@ ENDPOINT_PERMISSIONS = {
     ("import_log", "*"): "import_data", ("import_backup", "*"): "import_data",
     ("loaners_list", "*"): "restricted_stock", ("loaner_detail", "*"): "restricted_stock",
     ("loaner_edit", "*"): "loaner_manage", ("loaner_return", "*"): "loaner_manage", ("unit_loan_out", "*"): "loaner_manage",
+    # v1.31: owed cores and vendor returns (owed.py); techs have no access
+    ("owed_list", "*"): "owed_manage", ("owed_new", "*"): "owed_manage", ("owed_detail", "*"): "owed_manage",
+    ("owed_edit", "*"): "owed_manage", ("owed_reminders", "*"): "owed_manage", ("owed_receive", "*"): "owed_manage",
+    ("owed_close", "*"): "owed_manage", ("owed_reopen", "*"): "owed_manage",
+    ("vendor_list", "*"): "owed_manage", ("vendor_new", "*"): "owed_manage", ("vendor_detail", "*"): "owed_manage",
+    ("vendor_edit", "*"): "owed_manage", ("vendor_status", "*"): "owed_manage",
 }
 
 def register_auth(app, conn):
