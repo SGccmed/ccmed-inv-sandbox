@@ -629,6 +629,7 @@
                     {% endif %}
                   </div>
                 {% endif %}
+                {{ sale_box(unit) }}
                 {% if can('send_to_repair') and unit.status != 'Sold archive' %}
                   <div class="actionbox">
                     <h3>Send to repair</h3>
@@ -748,7 +749,7 @@
                         <td><a href="/unit/{{u.id}}"><strong>{{u.product_raw}}</strong></a></td>
                         <td class="serial">{% if u.serial %}<span data-copy>{{u.serial}}</span>{% endif %}</td>
                         <td>{{u.physical_location or u.location_raw}}</td>
-                        <td><span class="pill {% if u.status=='Sold archive' %}sold{% endif %}">{{u.status}}</span></td>
+                        <td><span class="pill {% if u.status=='Sold archive' %}sold{% endif %}">{{u.status}}</span>{% if marks is defined and marks.get(u.id) %}{% set mk = marks.get(u.id) %} <span class="pill" style="{% if mk.kind == 'reserved' %}background:#fff2d6;color:#7a5200{% else %}background:#eceff2;color:#5d6b78{% endif %}" title="{{ mk.customer or mk.reason or '' }}">{{ mk.label }}{% if mk.expired %} (expired){% endif %}</span>{% endif %}</td>
                         {% if can('view_cost') %}
                           <td>{{'${:,.2f}'.format(u.cost) if u.cost is not none else '—'}}</td>
                         {% endif %}

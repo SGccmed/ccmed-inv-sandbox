@@ -273,7 +273,7 @@ c.execute("UPDATE core_items SET serial=? WHERE id=(SELECT MIN(id) FROM core_ite
 
 # v1.27: a loan record for every demo item that's On loan, plus two returned ones (loaners.py)
 import loaners as LN
-cl = c.execute('SELECT id, name FROM clients ORDER BY id').fetchall()
+cl = c.execute('SELECT id, name, shipping_address, billing_address FROM clients ORDER BY id').fetchall()
 for i, u in enumerate(c.execute("SELECT * FROM units WHERE status='On loan' ORDER BY id").fetchall()):
     days = [12, 40, 75, 9, 130][i % 5]
     lid = LN.create_loan(c, unit=u, client=cl[i % len(cl)], rep='sales', estimate=str(2400 + i), out_date=d(days),
@@ -308,9 +308,32 @@ for kind, kw in [('core', dict(vendor='Demo Parts Co', po='5606', model='C5-1', 
     vid = OW.create_vendor(c, kind, actor='shipping', when=ts(5), **kw)
     OW.log_vendor(c, vid, 'Added (demo)', 'shipping', ts(5))
 
+# v1.36: sales (sales.py): one sold and waiting to ship, one shipped, one reserved, one Not for sale. Prices are made up.
+free = [r[0] for r in c.execute("""SELECT id FROM units u WHERE status='Active' AND physical_location IS NOT NULL AND physical_location NOT IN ('Repair')
+        AND NOT EXISTS (SELECT 1 FROM core_items k WHERE k.source_unit_id=u.id) AND NOT EXISTS (SELECT 1 FROM loaners l WHERE l.unit_id=u.id)
+        ORDER BY id DESC LIMIT 4""")]
+for n, (uid, client, price_, days, shipped) in enumerate([(free[0], cl[0], 1450.0, 2, None), (free[1], cl[3], 3200.0, 9, ('UPS', '1ZDEMO0101', 8))], 1):
+    c.execute("""INSERT INTO sales(id, code, unit_id, client_id, customer, rep, price, sale_date, invoice, po, delivery, ship_to, status, carrier, tracking,
+                 shipped_at, shipped_by, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,'ship',?,?,?,?,?,?,?,?,?)""",
+              (n, f'SL-{n:05d}', uid, client['id'], client['name'], 'sales', price_, d(days), f'INV-DEMO-{n}', f'PO-DEMO-S{n}',
+               client['shipping_address'] or client['billing_address'], 'Shipped' if shipped else 'To ship',
+               shipped[0] if shipped else None, shipped[1] if shipped else None, ts(shipped[2]) if shipped else None,
+               'shipping' if shipped else None, 'sales', ts(days), ts(days)))
+    c.execute("UPDATE units SET status='Sold archive' WHERE id=?", (uid,))
+    c.execute('INSERT INTO sale_log(unit_id, sale_id, at, actor, text, public_text) VALUES (?,?,?,?,?,?)',
+              (uid, n, ts(days), 'sales', f"Sold to {client['name']} (SL-{n:05d}) · ${price_:,.2f} · invoice INV-DEMO-{n}", f"Sold to {client['name']} (SL-{n:05d})"))
+    if shipped:
+        c.execute('INSERT INTO sale_log(unit_id, sale_id, at, actor, text) VALUES (?,?,?,?,?)',
+                  (uid, n, ts(shipped[2]), 'shipping', f'SL-{n:05d} shipped · {shipped[0]} {shipped[1]}'))
+c.execute("INSERT INTO stock_marks(unit_id, kind, client_id, customer, rep, hold_until, reason, actor, at) VALUES (?,?,?,?,?,?,?,?,?)",
+          (free[2], 'reserved', cl[1]['id'], cl[1]['name'], 'sales', d(-10), 'Demo: quote Q-DEMO-1', 'sales', ts(1)))
+c.execute("INSERT INTO sale_log(unit_id, at, actor, text) VALUES (?,?,?,?)", (free[2], ts(1), 'sales', f"Reserved for {cl[1]['name']} until {d(-10)} · Demo: quote Q-DEMO-1"))
+c.execute("INSERT INTO stock_marks(unit_id, kind, reason, actor, at) VALUES (?,?,?,?,?)", (free[3], 'nfs', 'Demo: kept as a loaner', 'admin', ts(3)))
+c.execute("INSERT INTO sale_log(unit_id, at, actor, text) VALUES (?,?,?,?)", (free[3], ts(3), 'admin', 'Marked Not for sale: Demo: kept as a loaner'))
+
 P.link_units(c)      # tie stock items to their catalog products (v1.13)
 c.commit()
 counts = {t: c.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0] for t in
-          ['units', 'movements', 'repair_orders', 'customer_repairs', 'repair_log', 'core_items', 'core_transactions', 'products', 'clients', 'client_contacts', 'client_activity', 'loaners', 'owed_cores', 'vendor_items', 'users']}
+          ['units', 'movements', 'repair_orders', 'customer_repairs', 'repair_log', 'core_items', 'core_transactions', 'products', 'clients', 'client_contacts', 'client_activity', 'loaners', 'owed_cores', 'vendor_items', 'sales', 'stock_marks', 'users']}
 c.close()
 print(f'Created {out}'); print(counts)

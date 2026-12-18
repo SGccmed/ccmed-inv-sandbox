@@ -55,6 +55,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
 | `inbound.py`, `inbound.html` | **Expected arrivals** (v1.35): Shipping → Inbound, receiving through + New Inventory |
+| `sales.py`, `sales.html` | **Selling stock** (v1.36): Reserved / Not for sale, sales (SL-), Sales page, stock orders in Shipping → Outbound, packing slips, returns |
 | `prefs.py`, `prefs.html` | **Customize** on the repair lists (v1.34): each person's stage boxes and columns, saved on their account |
 | `signin.py` | **Sign-in security** (v1.33): two-step sign-in for Admins and SuperAdmins (code by email), password reset by email, Admin password reset with a typed confirmation phrase |
 | `fixes.py`, `fixes.html` | **Fixing mistakes** (v1.32): edit a stock item after receiving, void / un-void records, permanent delete, Voided records page |
@@ -131,6 +132,22 @@ Three trackers that replace the old owed-cores and returns sheets, in the sideba
 - Two-step sign-in is on whenever email is set up (Admin → Email); the Users page says whether it's on. In an emergency (email broken and nobody can sign in), set `CCM_TWO_STEP=off` in Render → Environment; remove it again afterwards.
 - **Forgot your password?** on the sign-in page: type your username or work email and the app emails a link to choose a new password (works once, for 30 minutes; at most 3 an hour). It needs email set up and an email on the account; otherwise ask an Admin.
 - **Admin reset** (Users page → **Reset password**): type the three random words shown to confirm; the app makes a temporary password of random words and shows it once. Give it to the person; they must choose their own password when they next sign in. Admins reset Sales, Shipping and Technician accounts; SuperAdmins reset anyone; nobody resets their own here (use Change password).
+
+## Selling stock (since v1.36)
+
+- **For sale:** every item in stock (Active) is for sale. Exceptions show as a second pill in the stock list:
+  **Reserved** (held for a customer, with a rep and an optional "hold until" date; expired holds are marked) and
+  **Not for sale** (with a reason: loaner, demo, parts...). A reserved item can't be sold to anyone else or loaned out;
+  a Not for sale item can't be sold but can still be loaned.
+- **Record a sale** (Admin, Sales) in the item's **Sale** box: customer, price, sale date, invoice # (can be added later),
+  customer PO, rep, ship to (blank = the customer's shipping address), and **Ship it** or **Customer picks it up**.
+  The item becomes Sold and the sale gets a code (SL-00001). Prices and invoice numbers are only shown to Admin and Sales.
+- **Shipping → Outbound → Stock orders to ship:** each sale with its shelf. Print the **Packing slip** (never shows a price),
+  then pick the carrier, type the tracking number and click **Shipped**. Pick-up sales skip this step.
+- **Sales** (sidebar, Inventory group; Admin and Sales): every sale by status, and every reserved item.
+- **Returns:** on the sale's page, **Record a return** (or **Cancel the sale** before it ships) with a reason and the shelf
+  it goes back to. The item is in stock again; the sale is kept, marked Returned.
+- Every step shows in the item's Product history.
 
 ## Expected arrivals (since v1.35)
 

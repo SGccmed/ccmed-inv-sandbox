@@ -457,7 +457,7 @@
   {% set sb_view = request.args.get('view', 'Active') %}
   {% set sb_n = sidebar_counts() %}
   {% set sb_inv_views = ('Active', 'Sold archive', 'All') %}
-  {% set sb_inv_here = sb_path.startswith('/inventory') or sb_path.startswith('/unit/') or sb_path.startswith('/loaners') %}
+  {% set sb_inv_here = sb_path.startswith('/inventory') or sb_path.startswith('/unit/') or sb_path.startswith('/loaners') or sb_path.startswith('/sales') %}
   {% set sb_rep_here = sb_path.startswith('/repairs') or sb_path.startswith('/cores') %}
   {% set sb_ref_here = sb_path.startswith('/clients') or (sb_path.startswith('/products') and not sb_path.startswith('/products/admin')) %}
   {% set sb_ship_here = sb_path.startswith('/shipping') or sb_path.startswith('/owed-cores') or sb_path.startswith('/vendor-returns') %}
@@ -483,6 +483,9 @@
           <a class="ccm-link {% if sb_path == '/inventory/new' %}on{% endif %}" href="/inventory/new"><span>+ New Inventory</span></a>
         {% endif %}
         <a class="ccm-link {% if (sb_path == '/inventory' and sb_view in sb_inv_views) or sb_path.startswith('/unit/') %}on{% endif %}" href="/inventory"><span>Inventory</span></a>
+        {% if can('sale_manage') %}
+          <a class="ccm-link {% if sb_path == '/sales' or sb_path.startswith('/sales/') %}on{% endif %}" href="/sales"><span>Sales</span>{% if sb_n.get('to_ship') %}<span class="ccm-count" title="Sold, waiting to ship">{{ sb_n.to_ship }}</span>{% endif %}</a>
+        {% endif %}
         {% if can('restricted_stock') %}
           <a class="ccm-link {% if sb_path.startswith('/loaners') or (sb_path == '/inventory' and sb_view == 'On loan') %}on{% endif %}" href="/loaners"><span>Loaners</span><span class="ccm-count">{{ sb_n.get('loans', 0) }}</span></a>
           <a class="ccm-link {% if sb_path == '/inventory' and sb_view == 'Rental' %}on{% endif %}" href="/inventory?view=Rental"><span>Rental</span><span class="ccm-count">{{ sb_n.get('Rental', 0) }}</span></a>
@@ -526,7 +529,7 @@
         <div class="ccm-sub">
           <div class="ccm-sub-title">Shipping</div>
           {% if can('shipping_view') %}
-            <a class="ccm-link {% if sb_path.startswith('/shipping') %}on{% endif %}" href="/shipping"><span>Shipping queue</span>{% if sb_n.ship %}<span class="ccm-count" title="Repairs ready to ship">{{ sb_n.ship }}</span>{% endif %}</a>
+            <a class="ccm-link {% if sb_path.startswith('/shipping') %}on{% endif %}" href="/shipping"><span>Shipping queue</span>{% if sb_n.ship %}<span class="ccm-count" title="Repairs and stock orders ready to ship">{{ sb_n.ship }}</span>{% endif %}</a>
           {% endif %}
           {% if can('owed_manage') %}
             <a class="ccm-link {% if sb_path.startswith('/owed-cores') %}on{% endif %}" href="/owed-cores"><span>Owed cores</span>{% if sb_n.get('owed') %}<span class="ccm-count {% if sb_n.get('owed_late') %}red{% endif %}" title="Open owed cores{% if sb_n.get('owed_late') %}, {{ sb_n.owed_late }} past due{% endif %}">{{ sb_n.owed }}</span>{% endif %}</a>

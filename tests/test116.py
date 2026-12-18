@@ -46,14 +46,15 @@ check(tech.get('/shipping').status_code == 403, 'technician cannot open the ship
 for cl in (sa, sales, ship):
     check(cl.get('/shipping').status_code == 200, 'shipping queue opens')
 rts = db.execute("SELECT * FROM customer_repairs WHERE stage='Ready to Ship'").fetchall()
+n_out = len(rts) + db.execute("SELECT COUNT(*) FROM sales WHERE status='To ship'").fetchone()[0]   # v1.36: stock orders count too
 html = page(ship, '/shipping')
-check('Shipping queue' in html and all(f"/repairs/{r['id']}" in html for r in rts) and f'Outbound ({len(rts)})' in html, 'outbound lists Ready to Ship')
+check('Shipping queue' in html and all(f"/repairs/{r['id']}" in html for r in rts) and f'Outbound ({n_out})' in html, 'outbound lists Ready to Ship')
 check('Stock orders' in html, 'stock orders placeholder')
 loans = db.execute("SELECT id FROM units WHERE status IN ('On loan','Rental')").fetchall()
 html = page(ship, '/shipping?tab=loaners')
 check(all(f"/unit/{u['id']}" in html for u in loans) and f'Loaners ({len(loans)})' in html, 'loaners tab lists items out')
 check('Expected arrivals' in page(ship, '/shipping?tab=inbound'), 'inbound placeholder')
-check(re.search(r'Shipping queue</span><span class="ccm-count"[^>]*>' + str(len(rts)), page(ship, '/')), 'ready-to-ship count in the sidebar')
+check(re.search(r'Shipping queue</span><span class="ccm-count"[^>]*>' + str(n_out), page(ship, '/')), 'ready-to-ship count in the sidebar')
 
 # ---- Themes ----
 check(db.execute("SELECT theme FROM users WHERE username='sales'").fetchone()[0] == 'light', 'default theme light')

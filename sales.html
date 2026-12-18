@@ -1,0 +1,294 @@
+{#- v1.36 (sales.py). Four modes: box (the Sale box on a stock item page), list (/sales), detail (/sales/<id>), slip (packing slip). -#}
+{% if mode == 'box' %}
+  <div class="actionbox" id="sale">
+    <h3>Sale</h3>
+    {% if u.status == 'Sold archive' and sale and sale.status != 'Returned' %}
+      <p style="margin:0">Sold to <b>{{ sale.customer or 'a customer' }}</b> on {{ sale.sale_date|day }} as
+        <a href="/sales/{{ sale.id }}"><b>{{ sale.code }}</b></a> · <b>{{ sale.status }}</b>{% if sale.status == 'Shipped' and sale.tracking %} ({{ sale.carrier }} {{ sale.tracking }}){% endif %}.</p>
+      {% if can('sale_manage') and sale.price is not none %}<p class="muted" style="margin:6px 0 0">${{ '{:,.2f}'.format(sale.price) }}{% if sale.invoice %} · invoice {{ sale.invoice }}{% endif %}</p>{% endif %}
+    {% elif u.status == 'Sold archive' %}
+      <p class="muted" style="margin:0">Sold before sales were recorded in the app (old sheet).</p>
+    {% else %}
+      {% if mark %}
+        {% if mark.kind == 'reserved' %}
+          <p style="margin:0 0 6px"><span class="pill" style="background:#fff2d6;color:#7a5200">Reserved</span>
+            for <b>{{ mark.customer }}</b>{% if mark.rep %} · rep {{ names.get(mark.rep, mark.rep) }}{% endif %}{% if mark.hold_until %} ·
+            {% if mark.hold_until < today %}<b style="color:#a23b3b">hold expired {{ mark.hold_until|day }}</b>{% else %}held until {{ mark.hold_until|day }}{% endif %}{% endif %}{% if mark.reason %} · {{ mark.reason }}{% endif %}</p>
+        {% else %}
+          <p style="margin:0 0 6px"><span class="pill" style="background:#eceff2;color:#5d6b78">Not for sale</span> {{ mark.reason }}</p>
+        {% endif %}
+        {% if can('sale_manage') %}
+          <form method="post" action="/unit/{{ u.id }}/clear-mark" style="margin:0 0 8px">
+            <input name="reason" maxlength="300" placeholder="Why (optional)">
+            <button class="secondary">{{ 'Clear the hold' if mark.kind == 'reserved' else 'Clear Not for sale' }}</button>
+          </form>
+        {% endif %}
+      {% elif u.status == 'Active' %}
+        <p class="muted" style="margin:0 0 8px">In stock and for sale.</p>
+      {% endif %}
+      {% if can('sale_manage') and u.status == 'Active' %}
+        {% if in_repair %}
+          <p class="muted" style="margin:0">In repair as {{ in_repair.inventory_code }}: return it to stock before selling it.</p>
+        {% elif not mark or mark.kind == 'reserved' %}
+          <details {% if mark and mark.kind == 'reserved' %}open{% endif %}>
+            <summary style="cursor:pointer;font-weight:600">Record a sale</summary>
+            <form method="post" action="/unit/{{ u.id }}/sell" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;margin-top:8px">
+              <input name="customer" data-combo="customers" data-strict required autocomplete="off" placeholder="Customer"
+                     {% if mark and mark.kind == 'reserved' %}value="{{ mark.customer }}"{% endif %}>
+              <select name="rep">
+                <option value="">Rep</option>
+                {% for r in reps %}<option value="{{ r.username }}" {% if mark and mark.rep == r.username %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+              </select>
+              <input name="price" data-money inputmode="decimal" required placeholder="Price, e.g. 1250.00">
+              <input type="date" name="sale_date" value="{{ today }}" title="Sale date">
+              <input name="invoice" maxlength="60" placeholder="Invoice # (can be added later)">
+              <input name="po" maxlength="60" placeholder="Customer PO (optional)">
+              <textarea name="ship_to" maxlength="500" rows="2" placeholder="Ship to (blank = the customer's shipping address)" style="grid-column:1/-1"></textarea>
+              <input name="notes" maxlength="2000" placeholder="Notes (optional)" style="grid-column:1/-1">
+              <div style="grid-column:1/-1;display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+                <label style="font-weight:400"><input type="radio" name="delivery" value="ship" checked style="width:auto"> Ship it</label>
+                <label style="font-weight:400"><input type="radio" name="delivery" value="pickup" style="width:auto"> Customer picks it up</label>
+                <button>Record sale</button>
+              </div>
+            </form>
+            <p class="muted" style="margin:6px 0 0">The item becomes Sold. Ship it: it waits in Shipping → Outbound. Picked up: it's done at once.
+              Only Admin and Sales see the price and invoice #.</p>
+          </details>
+          {% if not mark %}
+            <details style="margin-top:8px">
+              <summary style="cursor:pointer;font-weight:600">Reserve for a customer</summary>
+              <form method="post" action="/unit/{{ u.id }}/reserve" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;margin-top:8px">
+                <input name="customer" data-combo="customers" data-strict required autocomplete="off" placeholder="Customer">
+                <select name="rep">
+                  <option value="">Rep</option>
+                  {% for r in reps %}<option value="{{ r.username }}">{{ r.name }}</option>{% endfor %}
+                </select>
+                <input type="date" name="hold_until" title="Hold until (optional)">
+                <input name="note" maxlength="300" placeholder="Note, e.g. quote Q-1182">
+                <button>Reserve</button>
+              </form>
+            </details>
+            <details style="margin-top:8px">
+              <summary style="cursor:pointer;font-weight:600">Mark Not for sale</summary>
+              <form method="post" action="/unit/{{ u.id }}/not-for-sale" style="margin-top:8px">
+                <input name="reason" maxlength="300" required placeholder="Why, e.g. loaner, demo, kept for parts">
+                <button>Mark Not for sale</button>
+              </form>
+            </details>
+          {% endif %}
+        {% endif %}
+      {% elif can('sale_manage') and not mark and u.status in ('On loan', 'Rental') %}
+        <form method="post" action="/unit/{{ u.id }}/not-for-sale">
+          <input name="reason" maxlength="300" required placeholder="Why, e.g. loaner, demo">
+          <button>Mark Not for sale</button>
+        </form>
+      {% endif %}
+      {% if sale and sale.status == 'Returned' %}
+        <p class="muted" style="margin:8px 0 0">Earlier sale <a href="/sales/{{ sale.id }}">{{ sale.code }}</a> to {{ sale.customer }} was returned.</p>
+      {% endif %}
+    {% endif %}
+  </div>
+
+{% elif mode == 'slip' %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Packing slip {{ s.code }}</title>
+  <style>
+    body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #17202a; margin: 0; background: #f3f6f9; }
+    .sheet { max-width: 780px; margin: 24px auto; background: #ffffff; padding: 36px 40px; border: 1px solid #dfe6ec; }
+    .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; border-bottom: 2px solid #17202a; padding-bottom: 14px; }
+    .top img { height: 54px; }
+    h1 { margin: 0; font-size: 24px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin: 22px 0; }
+    .label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #697b8d; margin-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #dfe6ec; vertical-align: top; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #697b8d; }
+    .addr { white-space: pre-line; }
+    .tools { max-width: 780px; margin: 16px auto 0; display: flex; gap: 10px; }
+    .tools a, .tools button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #245d86; background: #245d86; color: #ffffff; cursor: pointer; text-decoration: none; }
+    .tools a { background: #ffffff; color: #245d86; }
+    .foot { margin-top: 28px; color: #697b8d; font-size: 12px; }
+    @media print { body { background: #ffffff; } .tools { display: none; } .sheet { border: 0; margin: 0; max-width: none; } }
+  </style>
+</head>
+<body>
+  <div class="tools"><button type="button" onclick="window.print()">Print</button><a href="/sales/{{ s.id }}">Back to {{ s.code }}</a></div>
+  <div class="sheet">
+    <div class="top">
+      <img src="/assets/ccmed-logo.svg" alt="CC Medical">
+      <div style="text-align:right"><h1>Packing slip</h1><div>{{ s.code }}</div><div>{{ today|day }}</div></div>
+    </div>
+    <div class="grid">
+      <div>
+        <div class="label">Ship to</div>
+        <div><b>{{ s.customer or '' }}</b></div>
+        <div class="addr">{{ s.ship_to or (client.shipping_address if client else '') or '' }}</div>
+        {% if contact %}<div style="margin-top:6px">Attn: {{ contact.name }}{% if contact.phone %} · {{ contact.phone }}{% endif %}</div>{% endif %}
+      </div>
+      <div>
+        <div class="label">Order</div>
+        <div>Sale {{ s.code }} · {{ s.sale_date|day }}</div>
+        {% if s.po %}<div>Customer PO: <b>{{ s.po }}</b></div>{% endif %}
+        {% if client %}<div>Customer #: {{ client.client_code }}</div>{% endif %}
+      </div>
+    </div>
+    <table>
+      <tr><th>Qty</th><th>Item</th><th>Serial</th><th>Our code</th></tr>
+      <tr><td>1</td><td>{{ s.manufacturer or '' }} {{ s.product_raw or '' }}</td><td>{{ s.serial or '—' }}</td><td>{{ s.inventory_code or '' }}</td></tr>
+    </table>
+    <p class="foot">Please check the contents on arrival and contact us about anything missing or damaged.</p>
+  </div>
+</body>
+</html>
+
+{% else %}
+<style>
+  .sl-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .sl-tabs a { padding: 7px 13px; border-radius: 8px; text-decoration: none; font-weight: 600; background: #e7f0f6; color: #245d86; }
+  .sl-tabs a.on { background: #245d86; color: #ffffff; }
+  .tablewrap { overflow-x: auto; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; background: #e7f0f6; color: #245d86; font-size: 12px; font-weight: 600; }
+  .pill.to-ship { background: #fff2d6; color: #7a5200; }
+  .pill.returned { background: #eceff2; color: #5d6b78; }
+  .late { color: #a23b3b; font-weight: 700; }
+  dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
+  dl.facts dt { color: #697b8d; }
+  dl.facts dd { margin: 0; }
+  .sl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 18px; }
+  .sl-grid label { display: block; }
+  .sl-grid input, .sl-grid select, .sl-grid textarea { width: 100%; }
+  .sl-grid .wide { grid-column: 1 / -1; }
+  .sl-grid button { justify-self: start; align-self: end; }
+  .log-entry { padding: 8px 0; border-bottom: 1px solid #eaf0f5; }
+</style>
+
+{% if mode == 'list' %}
+  <h1 style="margin-bottom:4px">Sales</h1>
+  <p class="muted" style="margin:0 0 14px">Stock sold from the app (v1.36). To sell an item, open it and use <b>Record a sale</b> in its Sale box.
+    Sales to ship wait in <a href="/shipping">Shipping → Outbound</a>.</p>
+  <div class="sl-tabs">
+    {% for key, label in shows %}
+      <a href="/sales?show={{ key }}" class="{% if key == show %}on{% endif %}">{{ label }}{% if key == 'open' %} ({{ counts.get('To ship', 0) }}){% elif key == 'done' %} ({{ counts.get('Shipped', 0) + counts.get('Picked up', 0) }}){% elif key == 'returned' %} ({{ counts.get('Returned', 0) }}){% endif %}</a>
+    {% endfor %}
+  </div>
+  <div class="panel" style="padding:0;overflow:hidden">
+    <div class="tablewrap">
+      <table>
+        <tr><th>Sale</th><th>Date</th><th>Customer</th><th>Item</th><th>Serial</th><th>Rep</th><th>Price</th><th>Invoice #</th><th>Status</th></tr>
+        {% for s in rows %}
+          <tr>
+            <td><a href="/sales/{{ s.id }}"><b>{{ s.code }}</b></a></td>
+            <td style="white-space:nowrap">{{ s.sale_date|day }}</td>
+            <td>{% if s.client_id %}<a href="/clients/{{ s.client_id }}">{{ s.customer }}</a>{% else %}{{ s.customer or '—' }}{% endif %}</td>
+            <td><a href="/unit/{{ s.unit_id }}">{{ s.inventory_code or '' }}</a> {{ s.product_raw or '' }}</td>
+            <td>{% if s.serial %}<span data-copy>{{ s.serial }}</span>{% endif %}</td>
+            <td>{{ names.get(s.rep, s.rep) if s.rep else '—' }}</td>
+            <td style="white-space:nowrap">{{ '${:,.2f}'.format(s.price) if s.price is not none else '—' }}</td>
+            <td>{{ s.invoice or '—' }}</td>
+            <td><span class="pill {% if s.status == 'To ship' %}to-ship{% elif s.status == 'Returned' %}returned{% endif %}">{{ s.status }}</span></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="9" class="muted">No sales here yet.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Reserved items</h2>
+    <p class="muted" style="margin:0 0 10px">Held for a customer. A hold past its date is in red; clear it on the item's page if it's no longer needed.</p>
+    <table>
+      <tr><th>Item</th><th>Serial</th><th>Held for</th><th>Rep</th><th>Until</th><th>Note</th></tr>
+      {% for m in reserved %}
+        <tr><td><a href="/unit/{{ m.unit_id }}#sale">{{ m.inventory_code or '' }}</a> {{ m.product_raw or '' }}</td><td>{{ m.serial or '—' }}</td>
+          <td>{% if m.client_id %}<a href="/clients/{{ m.client_id }}">{{ m.customer }}</a>{% else %}{{ m.customer or '—' }}{% endif %}</td>
+          <td>{{ names.get(m.rep, m.rep) if m.rep else '—' }}</td>
+          <td class="{% if m.hold_until and m.hold_until < today %}late{% endif %}" style="white-space:nowrap">{{ m.hold_until|day if m.hold_until else '—' }}</td>
+          <td>{{ m.reason or '' }}</td></tr>
+      {% else %}
+        <tr><td colspan="6" class="muted">Nothing reserved.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+
+{% elif mode == 'detail' %}
+  <p style="margin:0 0 8px"><a href="{{ '/sales' if can('sale_manage') else '/shipping' }}">← {{ 'Sales' if can('sale_manage') else 'Shipping queue' }}</a></p>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <h1 style="margin:0">{{ s.code }} <span class="pill {% if s.status == 'To ship' %}to-ship{% elif s.status == 'Returned' %}returned{% endif %}" style="font-size:14px;vertical-align:middle">{{ s.status }}</span></h1>
+    {% if s.delivery == 'ship' and s.status != 'Returned' %}<a class="btn" href="/sales/{{ s.id }}/slip" target="_blank" rel="noopener">Packing slip</a>{% endif %}
+  </div>
+  <div class="panel" style="margin-top:12px">
+    <dl class="facts">
+      <dt>Item</dt><dd><a href="/unit/{{ s.unit_id }}">{{ s.inventory_code or 'Stock item' }}</a> · {{ s.manufacturer or '' }} {{ s.product_raw or '' }}{% if s.serial %} · S/N <span data-copy>{{ s.serial }}</span>{% endif %}</dd>
+      {% if s.status == 'To ship' %}<dt>Shelf</dt><dd><b>{{ s.shelf or '—' }}</b></dd>{% endif %}
+      <dt>Customer</dt><dd>{% if s.client_id %}<a href="/clients/{{ s.client_id }}">{{ s.customer }}</a>{% else %}{{ s.customer or '—' }}{% endif %}</dd>
+      <dt>Sale date</dt><dd>{{ s.sale_date|day }}</dd>
+      <dt>Rep</dt><dd>{{ rep or '—' }}</dd>
+      {% if can('sale_manage') %}
+        <dt>Price</dt><dd><b>{{ '${:,.2f}'.format(s.price) if s.price is not none else '—' }}</b></dd>
+        <dt>Invoice #</dt><dd>{{ s.invoice or '—' }}</dd>
+      {% endif %}
+      <dt>Customer PO</dt><dd>{{ s.po or '—' }}</dd>
+      <dt>Delivery</dt><dd>{{ 'Customer picks it up' if s.delivery == 'pickup' else 'Ship' }}</dd>
+      {% if s.delivery == 'ship' %}<dt>Ship to</dt><dd style="white-space:pre-line">{{ s.ship_to or '—' }}</dd>{% endif %}
+      {% if s.shipped_at %}
+        <dt>{{ 'Picked up' if s.status == 'Picked up' or s.delivery == 'pickup' else 'Shipped' }}</dt>
+        <dd>{{ s.shipped_at|daytime }}{% if s.carrier and s.carrier != 'Customer pickup' %} · {{ s.carrier }}{% endif %}
+          {% if s.tracking %} · {% if tracking_url(s.carrier, s.tracking) %}<a href="{{ tracking_url(s.carrier, s.tracking) }}" target="_blank" rel="noopener">{{ s.tracking }}</a>{% else %}{{ s.tracking }}{% endif %}<span data-copy="{{ s.tracking }}"></span>{% endif %}</dd>
+      {% endif %}
+      {% if s.status == 'Returned' %}<dt>Returned</dt><dd>{{ s.returned_at|daytime }} · {{ s.return_reason }}</dd>{% endif %}
+      {% if s.notes %}<dt>Notes</dt><dd style="white-space:pre-line">{{ s.notes }}</dd>{% endif %}
+    </dl>
+  </div>
+
+  {% if s.status == 'To ship' and can('outbound_ship') %}
+    <div class="panel">
+      <h2 style="margin:0 0 8px;font-size:17px">Mark shipped</h2>
+      <form method="post" action="/sales/{{ s.id }}/ship" class="sl-grid">
+        <div><label>Carrier</label><select name="carrier" required><option value="">Pick one</option>{% for x in carriers %}<option>{{ x }}</option>{% endfor %}</select></div>
+        <div><label>Tracking #</label><input name="tracking" maxlength="80" placeholder="Not needed for pickup or hand delivery"></div>
+        <button>Mark shipped</button>
+      </form>
+    </div>
+  {% endif %}
+
+  {% if can('sale_manage') and s.status != 'Returned' %}
+    <div class="panel">
+      <details>
+        <summary style="cursor:pointer;font-weight:600">Edit the sale</summary>
+        <form method="post" action="/sales/{{ s.id }}/edit" class="sl-grid" style="margin-top:10px">
+          <div><label>Price</label><input name="price" data-money inputmode="decimal" required value="{{ '%.2f'|format(s.price) if s.price is not none else '' }}"></div>
+          <div><label>Invoice #</label><input name="invoice" maxlength="60" value="{{ s.invoice or '' }}"></div>
+          <div><label>Customer PO</label><input name="po" maxlength="60" value="{{ s.po or '' }}"></div>
+          <div><label>Sale date</label><input type="date" name="sale_date" required value="{{ s.sale_date or '' }}"></div>
+          <div><label>Rep</label><select name="rep"><option value="">—</option>{% for r in reps %}<option value="{{ r.username }}" {% if r.username == s.rep %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></div>
+          <div class="wide"><label>Ship to</label><textarea name="ship_to" rows="3" maxlength="500">{{ s.ship_to or '' }}</textarea></div>
+          <div class="wide"><label>Notes</label><textarea name="notes" rows="2" maxlength="2000">{{ s.notes or '' }}</textarea></div>
+          <button>Save changes</button>
+        </form>
+      </details>
+      <details style="margin-top:10px">
+        <summary style="cursor:pointer;font-weight:600">{{ 'Cancel the sale' if s.status == 'To ship' else 'Record a return' }}</summary>
+        <form method="post" action="/sales/{{ s.id }}/return" class="sl-grid" style="margin-top:10px">
+          <div class="wide"><label>Reason (required)</label><input name="reason" maxlength="500" required placeholder="{{ 'e.g. customer changed their mind' if s.status == 'To ship' else 'e.g. DOA, returned under the 30-day policy' }}"></div>
+          <div><label>Back to shelf</label><input name="location" data-combo="dl-places" data-strict required autocomplete="off" placeholder="Pick a shelf"></div>
+          <button>{{ 'Cancel sale' if s.status == 'To ship' else 'Record return' }}</button>
+        </form>
+        <p class="muted" style="margin:6px 0 0">The item goes back in stock (Active) on that shelf; this sale is kept and marked Returned.</p>
+      </details>
+    </div>
+  {% endif %}
+
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Log</h2>
+    {% for e in log %}
+      <div class="log-entry"><b>{{ e.text }}</b><br><span class="muted">{{ e.at|daytime }} · {{ e.actor }}</span></div>
+    {% else %}
+      <p class="muted">Nothing yet.</p>
+    {% endfor %}
+  </div>
+{% endif %}
+{% endif %}

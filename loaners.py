@@ -255,6 +255,9 @@ def register_loaner_routes(app, conn, base_dir):
             c.close(); flash('Only an item in stock (Active) can be loaned out.'); return back
         if open_loan_for_unit(c, uid):
             c.close(); flash('This item is already out on loan.'); return back
+        hold = c.execute("SELECT customer FROM stock_marks WHERE unit_id=? AND kind='reserved'", (uid,)).fetchone()  # v1.36
+        if hold:
+            c.close(); flash(f"This item is reserved for {hold['customer']}. Clear the hold first to loan it out."); return back
         f = request.form
         client = resolve_client(c, f.get('customer'))
         if client is None:

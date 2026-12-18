@@ -100,6 +100,8 @@ PERMISSIONS = {
     "import_data":    {_SA, _A},              # v1.27: Admin → Import data (old Excel sheets, preview first; importer.py)
     "loaner_manage":  {_SA, _A, _S, _SH},     # v1.27: loan an item out, edit a loan, mark it returned (loaners.py)
     "owed_manage":    {_SA, _A, _S, _SH},     # v1.31: owed cores, cores owed to vendors, returns to vendors (owed.py)
+    "sale_manage":    {_SA, _A, _S},          # v1.36: record sales, Reserved / Not for sale, returns; the only role that sees sale prices and invoice #s (sales.py)
+    "outbound_ship":  {_SA, _A, _SH},         # v1.36: mark a stock sale shipped (Shipping → Outbound)
     "arrival_manage": {_SA, _A, _S, _SH},     # v1.35: add, edit and cancel expected arrivals (inbound.py); receiving needs "receive"
     "stock_edit":     {_SA, _A, _SH},         # v1.32: edit a stock item's typed details (serial, DOM, condition, notes) with a reason
     "stock_edit_lists": {_SA, _A},            # v1.32: ...and its list fields (manufacturer, model / catalog product)
@@ -393,6 +395,10 @@ ENDPOINT_PERMISSIONS = {
     # v1.35: expected arrivals (inbound.py)
     ("arrival_new", "*"): "arrival_manage", ("arrival_edit", "*"): "arrival_manage", ("arrival_cancel", "*"): "arrival_manage",
     ("arrival_detail", "*"): "shipping_view",
+    ("unit_sell", "*"): "sale_manage", ("unit_reserve", "*"): "sale_manage", ("unit_not_for_sale", "*"): "sale_manage",
+    ("unit_clear_mark", "*"): "sale_manage", ("sales_list", "*"): "sale_manage", ("sale_edit", "*"): "sale_manage",
+    ("sale_return", "*"): "sale_manage", ("sale_ship", "*"): "outbound_ship", ("sale_detail", "*"): "shipping_view",
+    ("sale_slip", "*"): "shipping_view",
     # v1.32: fixing mistakes (fixes.py)
     ("unit_edit", "*"): "stock_edit", ("void_record", "*"): "record_void", ("unvoid", "*"): "record_void",
     ("delete_record", "*"): "record_delete", ("voided_page", "*"): "record_void",

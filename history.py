@@ -184,6 +184,11 @@ def timeline(c, unit, rel):
         else:
             add(x['at'], f"{labels.get(x['action'], x['action'])} by {who(x['actor'])}", 'Reason: ' + (x['reason'] or '—'), rank=3)
 
+    # v1.36: sales, holds, Not for sale, shipped, returned (sales.py; prices only for Admin and Sales)
+    import sales
+    for when, title, detail, url in sales.history_events(c, unit['id']):
+        add(when, title, detail, url, rank=3)
+
     # The old "repair record" box (before v1.15)
     for r in c.execute('SELECT * FROM repair_orders WHERE unit_id=? ORDER BY id', (unit['id'],)):
         add(r['created_at'], f"Old repair record: {r['repair_type']}", ' · '.join(x for x in [r['status'], plain(r['notes'])] if x))

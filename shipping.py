@@ -1,8 +1,8 @@
 """Shipping queue (v1.16 placeholder): /shipping, under the Shipping (truck) group in the sidebar.
 
 Until the Shipping rework (see claude/HANDOFF.md, roadmap), this page gathers what Shipping can already act on:
-    Outbound   customer repairs in Ready to Ship, and those shipped in the last 14 days with carrier and tracking
-               (v1.17); stock orders come with the sales work
+    Outbound   stock sold and waiting to ship (v1.36, sales.py: shelf, packing slip, Mark shipped with carrier + tracking),
+               customer repairs in Ready to Ship, and both kinds shipped in the last 14 days with carrier and tracking (v1.17)
     Inbound    expected arrivals (v1.35, inbound.py), customer repairs Returning from Partner with the partner's tracking
                (v1.20), and what's coming back that other pages track (open loans, open owed cores, cores At Vendor)
     Loaners    stock items On loan or in Rental (real data); due dates and returns come with the loaner work
@@ -16,17 +16,44 @@ from repairs import days_since
 TABS = [('outbound', 'Outbound'), ('inbound', 'Inbound'), ('loaners', 'Loaners')]
 
 BODY = '''
+<style>.ship-page .panel { overflow-x: auto; }</style>
+<div class="ship-page">
 <h1 style="margin-bottom:4px">Shipping queue</h1>
-<p class="muted" style="margin:0 0 14px">Outbound: repairs ready to ship (stock orders come with the sales record).
+<p class="muted" style="margin:0 0 14px">Outbound: stock orders and repairs ready to ship.
 Inbound: expected arrivals and what's coming back. Loaners: items out on loan or rental.</p>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
   {% for key, label in tabs %}
     <a href="/shipping?tab={{ key }}" style="padding:7px 13px;border-radius:8px;text-decoration:none;font-weight:600;
-      {% if key == tab %}background:#245d86;color:#ffffff{% else %}background:#e7f0f6;color:#245d86{% endif %}">{{ label }}{% if key == 'outbound' %} ({{ outbound|length }}){% elif key == 'inbound' %} ({{ arrivals|length + inbound|length }}){% elif key == 'loaners' %} ({{ loaners|length }}){% endif %}</a>
+      {% if key == tab %}background:#245d86;color:#ffffff{% else %}background:#e7f0f6;color:#245d86{% endif %}">{{ label }}{% if key == 'outbound' %} ({{ outbound|length + orders|length }}){% elif key == 'inbound' %} ({{ arrivals|length + inbound|length }}){% elif key == 'loaners' %} ({{ loaners|length }}){% endif %}</a>
   {% endfor %}
 </div>
 
 {% if tab == 'outbound' %}
+  <div class="panel">
+    <h2 style="margin:0 0 6px;font-size:17px">Stock orders to ship</h2>
+    <p class="muted" style="margin:0 0 10px">Sold by Sales (v1.36), oldest first. Pick the item from its shelf, print the packing slip (no prices on it),
+      then enter the carrier and tracking and click Shipped.</p>
+    <div style="overflow-x:auto">
+    <table>
+      <tr><th>Sale</th><th>Item</th><th>Shelf</th><th>Customer</th><th>Sold</th><th>Slip</th><th>Ship it</th></tr>
+      {% for s in orders %}
+        <tr><td style="white-space:nowrap"><a href="/sales/{{ s.id }}"><b>{{ s.code }}</b></a>{% if s.po %}<br><span class="muted">PO {{ s.po }}</span>{% endif %}</td>
+          <td><a href="/unit/{{ s.unit_id }}">{{ s.inventory_code or '' }}</a> {{ s.product_raw or '' }}{% if s.serial %}<br><span class="muted">S/N {{ s.serial }}</span>{% endif %}</td>
+          <td><b>{{ s.shelf or '—' }}</b></td><td>{{ s.customer or '—' }}</td><td style="white-space:nowrap">{{ s.sale_date|day }}</td>
+          <td><a href="/sales/{{ s.id }}/slip" target="_blank" rel="noopener">Packing slip</a></td>
+          <td>{% if can('outbound_ship') %}
+            <form method="post" action="/sales/{{ s.id }}/ship" style="display:flex;gap:6px;flex-wrap:wrap;margin:0">
+              <input type="hidden" name="back" value="/shipping?tab=outbound">
+              <select name="carrier" required style="width:auto"><option value="">Carrier</option>{% for x in carriers %}<option>{{ x }}</option>{% endfor %}</select>
+              <input name="tracking" maxlength="80" placeholder="Tracking #" style="width:150px">
+              <button style="margin:0">Shipped</button>
+            </form>{% else %}<span class="muted">Shipping marks it shipped</span>{% endif %}</td></tr>
+      {% else %}
+        <tr><td colspan="7" class="muted">No stock orders waiting to ship.</td></tr>
+      {% endfor %}
+    </table>
+    </div>
+  </div>
   <div class="panel">
     <h2 style="margin:0 0 6px;font-size:17px">Customer repairs ready to ship</h2>
     <p class="muted" style="margin:0 0 10px">Sales released these to Shipping. Open the ticket, post a ticket update with the carrier and
@@ -59,9 +86,18 @@ Inbound: expected arrivals and what's coming back. Loaners: items out on loan or
     </table>
   </div>
   <div class="panel">
-    <h2 style="margin:0 0 6px;font-size:17px">Stock orders</h2>
-    <p class="muted" style="margin:0">Coming with the sales and outbound work: stock items requested or sold, picked by shelf location,
-      with a packing slip filled from the customer record (address, contact, PO, estimate), marked prepped, then shipped with tracking.</p>
+    <h2 style="margin:0 0 6px;font-size:17px">Stock orders shipped recently</h2>
+    <p class="muted" style="margin:0 0 10px">Sales shipped in the last 14 days, with their tracking.</p>
+    <table>
+      <tr><th>Sale</th><th>Item</th><th>Customer</th><th>Shipped</th><th>Carrier</th><th>Tracking</th></tr>
+      {% for s in orders_shipped %}
+        <tr><td><a href="/sales/{{ s.id }}">{{ s.code }}</a></td><td>{{ s.inventory_code or '' }} {{ s.product_raw or '' }}</td><td>{{ s.customer or '—' }}</td>
+          <td>{{ s.shipped_at|day }}</td><td>{{ s.carrier or '—' }}</td>
+          <td>{% if tracking_url(s.carrier, s.tracking) %}<a href="{{ tracking_url(s.carrier, s.tracking) }}" target="_blank" rel="noopener">{{ s.tracking }}</a>{% else %}{{ s.tracking or '—' }}{% endif %}{% if s.tracking %}<span data-copy="{{ s.tracking }}"></span>{% endif %}</td></tr>
+      {% else %}
+        <tr><td colspan="6" class="muted">No stock orders shipped in the last 14 days.</td></tr>
+      {% endfor %}
+    </table>
   </div>
 {% elif tab == 'inbound' %}
   <div class="panel">
@@ -133,10 +169,13 @@ Inbound: expected arrivals and what's coming back. Loaners: items out on loan or
     </table>
   </div>
 {% endif %}
+</div>
 '''
 
 
 import inbound as inbound_mod
+import sales as sales_mod
+from repairs import CARRIERS
 
 
 def register_shipping_routes(app, conn):
@@ -159,7 +198,10 @@ def register_shipping_routes(app, conn):
                                    FROM units u WHERE u.status IN ('On loan','Rental') ORDER BY u.status, u.product_raw""").fetchall()
             arrivals = inbound_mod.open_arrivals(c)      # v1.35
             back = inbound_mod.coming_back(c)
+            orders = sales_mod.to_ship(c)              # v1.36
+            orders_shipped = sales_mod.recently_shipped(c)
         finally:
             c.close()
         return simple_page('Shipping queue', BODY, width=1150, tabs=TABS, tab=tab, outbound=outbound, shipped=shipped, inbound=inbound,
-                           loaners=loaners, can=can, arrivals=arrivals, back=back)
+                           loaners=loaners, can=can, arrivals=arrivals, back=back, orders=orders, orders_shipped=orders_shipped,
+                           carriers=CARRIERS)

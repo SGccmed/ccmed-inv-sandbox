@@ -264,8 +264,9 @@ def index():
  overview={r['status']:r['n'] for r in c.execute('SELECT status, COUNT(*) n FROM units GROUP BY status') if open_all or r['status'] not in HIDDEN_STATUSES}
  overview.pop('Voided',None);all_count=sum(overview.values())
  overview['Needs review']=c.execute('SELECT COUNT(*) FROM units WHERE '+review.NEEDS_REVIEW_SQL+('' if open_all else " AND status NOT IN ('Sold archive','On loan','Rental')")).fetchone()[0]
- rows=c.execute('SELECT * FROM units'+clause+' ORDER BY '+order+', id LIMIT 300 OFFSET ?',params+[(page-1)*300]).fetchall();c.close()
- return render_template_string(TEMPLATE,view=view,q=q,page=page,total=stats['n'],priced=stats['priced'],value=stats['val'],units=rows,unit=None,overview=overview,all_count=all_count,
+ rows=c.execute('SELECT * FROM units'+clause+' ORDER BY '+order+', id LIMIT 300 OFFSET ?',params+[(page-1)*300]).fetchall()
+ marks=sales.marks_map(c);c.close()  # v1.36: Reserved / Not for sale pills
+ return render_template_string(TEMPLATE,view=view,q=q,page=page,total=stats['n'],priced=stats['priced'],value=stats['val'],units=rows,unit=None,overview=overview,all_count=all_count,marks=marks,
   sort=request.args.get('sort',''),sdir=request.args.get('dir',''))
 @app.route('/unit/<int:uid>')
 def unit(uid):
@@ -395,6 +396,8 @@ def sidebar_helpers():
    n['repairs']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage<>'Closed'").fetchone()[0]
    n['cores']=c.execute("SELECT COUNT(*) FROM core_items WHERE stage NOT IN ('Converted to Stock','Returned to Stock','Archived','Voided')").fetchone()[0]
    n['ship']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage='Ready to Ship'").fetchone()[0]
+   n['to_ship']=sales.to_ship_count(c)  # v1.36: stock sold, waiting to ship
+   n['ship']+=n['to_ship']
    n['loans']=c.execute("SELECT COUNT(*) FROM loaners WHERE status='Open'").fetchone()[0]  # v1.27: open loan records
    n.update(owed.counts(c))  # v1.31: open owed cores (and how many past due), open vendor records
    return n
@@ -430,6 +433,8 @@ import fixes  # v1.32: edit stock items, void / un-void, permanent delete (fixes
 fixes.register_fix_routes(app,conn,BASE)
 import inbound  # v1.35: expected arrivals, Shipping → Inbound (inbound.py)
 inbound.register_inbound_routes(app,conn,BASE)
+import sales  # v1.36: sales, Reserved / Not for sale, returns, stock orders in Shipping → Outbound (sales.py)
+sales.register_sales_routes(app,conn,BASE)
 import signin  # v1.33: password reset (email or Admin with a typed phrase), two-step sign-in for Admins (signin.py)
 signin.register_signin_routes(app,conn)
 import prefs  # v1.34: per-person stage boxes and columns on the repair lists (prefs.py)
@@ -445,6 +450,7 @@ def init_db():
  signin.ensure_signin_schema(c)  # v1.33
  prefs.ensure_prefs_schema(c)  # v1.34
  inbound.ensure_inbound_schema(c)  # v1.35
+ sales.ensure_sales_schema(c)  # v1.36
  c.execute("UPDATE units SET status='Rental' WHERE UPPER(TRIM(location_raw))='RENTAL' AND status='On loan'")
  # On a host without a console, the first admin can come from environment variables.
  # This only runs while there are no users at all.
