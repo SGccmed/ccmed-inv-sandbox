@@ -2,7 +2,8 @@
 
 Until the Shipping rework (see claude/HANDOFF.md, roadmap), this page gathers what Shipping can already act on:
     Outbound   stock sold and waiting to ship (v1.36, sales.py: shelf, packing slip, Mark shipped with carrier + tracking),
-               customer repairs in Ready to Ship, and both kinds shipped in the last 14 days with carrier and tracking (v1.17)
+               customer repairs in Ready to Ship (v1.37: a quick Shipped form posts the ticket update), and one Recently
+               shipped list for both kinds (last 14 days, carrier and tracking)
     Inbound    expected arrivals (v1.35, inbound.py), customer repairs Returning from Partner with the partner's tracking
                (v1.20), and what's coming back that other pages track (open loans, open owed cores, cores At Vendor)
     Loaners    stock items On loan or in Rental (real data); due dates and returns come with the loaner work
@@ -56,48 +57,47 @@ Inbound: expected arrivals and what's coming back. Loaners: items out on loan or
   </div>
   <div class="panel">
     <h2 style="margin:0 0 6px;font-size:17px">Customer repairs ready to ship</h2>
-    <p class="muted" style="margin:0 0 10px">Sales released these to Shipping. Open the ticket, post a ticket update with the carrier and
-      tracking number, then move it to Shipped.</p>
+    <p class="muted" style="margin:0 0 10px">Sales released these to Shipping. Enter the carrier and tracking and click Shipped: that posts the ticket update
+      and moves the ticket to Shipped (v1.37). Open the ticket for anything else.</p>
+    <div style="overflow-x:auto">
     <table>
-      <tr><th>Ticket</th><th>RMA</th><th>Customer</th><th>Equipment</th><th>Location</th><th>Ready since</th></tr>
+      <tr><th>Ticket</th><th>Customer</th><th>Equipment</th><th>Location</th><th>Ready since</th><th>Ship it</th></tr>
       {% for r in outbound %}
-        <tr><td><a href="/repairs/{{ r.id }}">{{ r.inventory_code or r.rma }}</a></td><td>{{ r.rma }}</td><td>{{ r.customer }}</td>
-          <td>{{ r.manufacturer or '' }} {{ r.model or '' }}{% if r.serial %} · S/N {{ r.serial }}{% endif %}</td><td>{{ r.location or '—' }}</td>
-          <td>{{ r.stage_started_at|day }}</td></tr>
+        <tr><td style="white-space:nowrap"><a href="/repairs/{{ r.id }}"><b>{{ r.inventory_code or r.rma }}</b></a><br><span class="muted">{{ r.rma }}</span></td><td>{{ r.customer }}</td>
+          <td>{{ r.manufacturer or '' }} {{ r.model or '' }}{% if r.serial %}<br><span class="muted">S/N {{ r.serial }}</span>{% endif %}</td><td><b>{{ r.location or '—' }}</b></td>
+          <td style="white-space:nowrap">{{ r.stage_started_at|day }}</td>
+          <td>{% if r.can_ship %}
+            <form method="post" action="/repairs/{{ r.id }}/note" style="display:flex;gap:6px;flex-wrap:wrap;margin:0">
+              <input type="hidden" name="back" value="/shipping?tab=outbound">
+              <input type="hidden" name="status" value="Shipped">
+              <select name="carrier" required style="width:auto"><option value="">Carrier</option>{% for x in carriers %}<option>{{ x }}</option>{% endfor %}</select>
+              <input name="tracking_number" maxlength="100" placeholder="Tracking #" style="width:150px">
+              <button style="margin:0">Shipped</button>
+            </form>{% else %}<span class="muted">Shipping marks it shipped</span>{% endif %}</td></tr>
       {% else %}
-        <tr><td colspan="6" class="muted">Nothing is waiting to ship.</td></tr>
+        <tr><td colspan="6" class="muted">No repairs are waiting to ship.</td></tr>
       {% endfor %}
     </table>
+    </div>
   </div>
   <div class="panel">
     <h2 style="margin:0 0 6px;font-size:17px">Recently shipped</h2>
-    <p class="muted" style="margin:0 0 10px">Customer repairs shipped in the last 14 days, with their tracking. Open a ticket marked
-      <b>Not closed</b> and post a ticket update with Status update → Closed once it's delivered (v1.19).</p>
+    <p class="muted" style="margin:0 0 10px">Stock orders and customer repairs shipped in the last 14 days, newest first. A repair marked
+      <b>Not closed</b> gets a ticket update with Status update → Closed once it's delivered (v1.19).</p>
+    <div style="overflow-x:auto">
     <table>
-      <tr><th>Ticket</th><th>Customer</th><th>Equipment</th><th>Shipped</th><th>Carrier</th><th>Tracking</th><th>Ticket</th></tr>
-      {% for r in shipped %}
-        <tr><td><a href="/repairs/{{ r.id }}">{{ r.inventory_code or r.rma }}</a></td><td>{{ r.customer }}</td>
-          <td>{{ r.manufacturer or '' }} {{ r.model or '' }}</td><td>{{ r.shipped_at|day }}</td><td>{{ r.carrier or '—' }}</td>
-          <td>{% if tracking_url(r.carrier, r.tracking_number) %}<a href="{{ tracking_url(r.carrier, r.tracking_number) }}" target="_blank" rel="noopener">{{ r.tracking_number }}</a>{% else %}{{ r.tracking_number or '—' }}{% endif %}{% if r.tracking_number %}<span data-copy="{{ r.tracking_number }}"></span>{% endif %}</td>
-          <td>{% if r.stage == 'Closed' %}<span class="muted">Closed</span>{% else %}<b>Not closed</b>{% endif %}</td></tr>
+      <tr><th>Shipped</th><th>What</th><th>Customer</th><th>Item</th><th>Carrier</th><th>Tracking</th><th></th></tr>
+      {% for x in recent %}
+        <tr><td style="white-space:nowrap">{{ x.at|day }}</td>
+          <td style="white-space:nowrap"><a href="{{ x.url }}">{{ x.code }}</a> <span class="muted">{{ x.kind }}</span></td>
+          <td>{{ x.customer or '—' }}</td><td>{{ x.item }}</td><td>{{ x.carrier or '—' }}</td>
+          <td>{% if tracking_url(x.carrier, x.tracking) %}<a href="{{ tracking_url(x.carrier, x.tracking) }}" target="_blank" rel="noopener">{{ x.tracking }}</a>{% else %}{{ x.tracking or '—' }}{% endif %}{% if x.tracking %}<span data-copy="{{ x.tracking }}"></span>{% endif %}</td>
+          <td>{% if x.kind == 'repair' %}{% if x.closed %}<span class="muted">Closed</span>{% else %}<b>Not closed</b>{% endif %}{% endif %}</td></tr>
       {% else %}
         <tr><td colspan="7" class="muted">Nothing shipped in the last 14 days.</td></tr>
       {% endfor %}
     </table>
-  </div>
-  <div class="panel">
-    <h2 style="margin:0 0 6px;font-size:17px">Stock orders shipped recently</h2>
-    <p class="muted" style="margin:0 0 10px">Sales shipped in the last 14 days, with their tracking.</p>
-    <table>
-      <tr><th>Sale</th><th>Item</th><th>Customer</th><th>Shipped</th><th>Carrier</th><th>Tracking</th></tr>
-      {% for s in orders_shipped %}
-        <tr><td><a href="/sales/{{ s.id }}">{{ s.code }}</a></td><td>{{ s.inventory_code or '' }} {{ s.product_raw or '' }}</td><td>{{ s.customer or '—' }}</td>
-          <td>{{ s.shipped_at|day }}</td><td>{{ s.carrier or '—' }}</td>
-          <td>{% if tracking_url(s.carrier, s.tracking) %}<a href="{{ tracking_url(s.carrier, s.tracking) }}" target="_blank" rel="noopener">{{ s.tracking }}</a>{% else %}{{ s.tracking or '—' }}{% endif %}{% if s.tracking %}<span data-copy="{{ s.tracking }}"></span>{% endif %}</td></tr>
-      {% else %}
-        <tr><td colspan="6" class="muted">No stock orders shipped in the last 14 days.</td></tr>
-      {% endfor %}
-    </table>
+    </div>
   </div>
 {% elif tab == 'inbound' %}
   <div class="panel">
@@ -175,7 +175,7 @@ Inbound: expected arrivals and what's coming back. Loaners: items out on loan or
 
 import inbound as inbound_mod
 import sales as sales_mod
-from repairs import CARRIERS
+from repairs import CARRIERS, allowed_moves, is_admin
 
 
 def register_shipping_routes(app, conn):
@@ -199,9 +199,17 @@ def register_shipping_routes(app, conn):
             arrivals = inbound_mod.open_arrivals(c)      # v1.35
             back = inbound_mod.coming_back(c)
             orders = sales_mod.to_ship(c)              # v1.36
-            orders_shipped = sales_mod.recently_shipped(c)
+            recent = [dict(at=r['shipped_at'], kind='repair', code=r['inventory_code'] or r['rma'], url=f"/repairs/{r['id']}", customer=r['customer'],
+                           item=' '.join(x for x in [r['manufacturer'], r['model']] if x), carrier=r['carrier'], tracking=r['tracking_number'],
+                           closed=r['stage'] == 'Closed') for r in shipped]
+            recent += [dict(at=s['shipped_at'], kind='stock', code=s['code'], url=f"/sales/{s['id']}", customer=s['customer'],
+                            item=' '.join(x for x in [s['inventory_code'], s['product_raw']] if x), carrier=s['carrier'], tracking=s['tracking'],
+                            closed=True) for s in sales_mod.recently_shipped(c)]
+            recent.sort(key=lambda x: str(x['at'] or ''), reverse=True)    # v1.37: one list for both
+            ship_moves = {r['id']: 'Shipped' in allowed_moves(r) or is_admin() for r in outbound}
+            outbound = [dict(r, can_ship=can('rma_edit') and ship_moves[r['id']]) for r in outbound]
         finally:
             c.close()
         return simple_page('Shipping queue', BODY, width=1150, tabs=TABS, tab=tab, outbound=outbound, shipped=shipped, inbound=inbound,
-                           loaners=loaners, can=can, arrivals=arrivals, back=back, orders=orders, orders_shipped=orders_shipped,
+                           loaners=loaners, can=can, arrivals=arrivals, back=back, orders=orders, recent=recent,
                            carriers=CARRIERS)

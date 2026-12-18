@@ -395,8 +395,8 @@ ENDPOINT_PERMISSIONS = {
     # v1.35: expected arrivals (inbound.py)
     ("arrival_new", "*"): "arrival_manage", ("arrival_edit", "*"): "arrival_manage", ("arrival_cancel", "*"): "arrival_manage",
     ("arrival_detail", "*"): "shipping_view",
-    ("unit_sell", "*"): "sale_manage", ("unit_reserve", "*"): "sale_manage", ("unit_not_for_sale", "*"): "sale_manage",
-    ("unit_clear_mark", "*"): "sale_manage", ("sales_list", "*"): "sale_manage", ("sale_edit", "*"): "sale_manage",
+    ("sales_new", "*"): "sale_manage", ("sales_mark", "*"): "sale_manage", ("sales_clear", "*"): "sale_manage",
+    ("sales_return_pick", "*"): "sale_manage", ("sales_list", "*"): "sale_manage", ("sale_edit", "*"): "sale_manage",
     ("sale_return", "*"): "sale_manage", ("sale_ship", "*"): "outbound_ship", ("sale_detail", "*"): "shipping_view",
     ("sale_slip", "*"): "shipping_view",
     # v1.32: fixing mistakes (fixes.py)

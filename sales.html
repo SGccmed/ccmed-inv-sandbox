@@ -5,88 +5,16 @@
     {% if u.status == 'Sold archive' and sale and sale.status != 'Returned' %}
       <p style="margin:0">Sold to <b>{{ sale.customer or 'a customer' }}</b> on {{ sale.sale_date|day }} as
         <a href="/sales/{{ sale.id }}"><b>{{ sale.code }}</b></a> · <b>{{ sale.status }}</b>{% if sale.status == 'Shipped' and sale.tracking %} ({{ sale.carrier }} {{ sale.tracking }}){% endif %}.</p>
-      {% if can('sale_manage') and sale.price is not none %}<p class="muted" style="margin:6px 0 0">${{ '{:,.2f}'.format(sale.price) }}{% if sale.invoice %} · invoice {{ sale.invoice }}{% endif %}</p>{% endif %}
-    {% elif u.status == 'Sold archive' %}
-      <p class="muted" style="margin:0">Sold before sales were recorded in the app (old sheet).</p>
-    {% else %}
-      {% if mark %}
-        {% if mark.kind == 'reserved' %}
-          <p style="margin:0 0 6px"><span class="pill" style="background:#fff2d6;color:#7a5200">Reserved</span>
-            for <b>{{ mark.customer }}</b>{% if mark.rep %} · rep {{ names.get(mark.rep, mark.rep) }}{% endif %}{% if mark.hold_until %} ·
-            {% if mark.hold_until < today %}<b style="color:#a23b3b">hold expired {{ mark.hold_until|day }}</b>{% else %}held until {{ mark.hold_until|day }}{% endif %}{% endif %}{% if mark.reason %} · {{ mark.reason }}{% endif %}</p>
-        {% else %}
-          <p style="margin:0 0 6px"><span class="pill" style="background:#eceff2;color:#5d6b78">Not for sale</span> {{ mark.reason }}</p>
-        {% endif %}
-        {% if can('sale_manage') %}
-          <form method="post" action="/unit/{{ u.id }}/clear-mark" style="margin:0 0 8px">
-            <input name="reason" maxlength="300" placeholder="Why (optional)">
-            <button class="secondary">{{ 'Clear the hold' if mark.kind == 'reserved' else 'Clear Not for sale' }}</button>
-          </form>
-        {% endif %}
-      {% elif u.status == 'Active' %}
-        <p class="muted" style="margin:0 0 8px">In stock and for sale.</p>
-      {% endif %}
-      {% if can('sale_manage') and u.status == 'Active' %}
-        {% if in_repair %}
-          <p class="muted" style="margin:0">In repair as {{ in_repair.inventory_code }}: return it to stock before selling it.</p>
-        {% elif not mark or mark.kind == 'reserved' %}
-          <details {% if mark and mark.kind == 'reserved' %}open{% endif %}>
-            <summary style="cursor:pointer;font-weight:600">Record a sale</summary>
-            <form method="post" action="/unit/{{ u.id }}/sell" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;margin-top:8px">
-              <input name="customer" data-combo="customers" data-strict required autocomplete="off" placeholder="Customer"
-                     {% if mark and mark.kind == 'reserved' %}value="{{ mark.customer }}"{% endif %}>
-              <select name="rep">
-                <option value="">Rep</option>
-                {% for r in reps %}<option value="{{ r.username }}" {% if mark and mark.rep == r.username %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
-              </select>
-              <input name="price" data-money inputmode="decimal" required placeholder="Price, e.g. 1250.00">
-              <input type="date" name="sale_date" value="{{ today }}" title="Sale date">
-              <input name="invoice" maxlength="60" placeholder="Invoice # (can be added later)">
-              <input name="po" maxlength="60" placeholder="Customer PO (optional)">
-              <textarea name="ship_to" maxlength="500" rows="2" placeholder="Ship to (blank = the customer's shipping address)" style="grid-column:1/-1"></textarea>
-              <input name="notes" maxlength="2000" placeholder="Notes (optional)" style="grid-column:1/-1">
-              <div style="grid-column:1/-1;display:flex;gap:16px;flex-wrap:wrap;align-items:center">
-                <label style="font-weight:400"><input type="radio" name="delivery" value="ship" checked style="width:auto"> Ship it</label>
-                <label style="font-weight:400"><input type="radio" name="delivery" value="pickup" style="width:auto"> Customer picks it up</label>
-                <button>Record sale</button>
-              </div>
-            </form>
-            <p class="muted" style="margin:6px 0 0">The item becomes Sold. Ship it: it waits in Shipping → Outbound. Picked up: it's done at once.
-              Only Admin and Sales see the price and invoice #.</p>
-          </details>
-          {% if not mark %}
-            <details style="margin-top:8px">
-              <summary style="cursor:pointer;font-weight:600">Reserve for a customer</summary>
-              <form method="post" action="/unit/{{ u.id }}/reserve" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;margin-top:8px">
-                <input name="customer" data-combo="customers" data-strict required autocomplete="off" placeholder="Customer">
-                <select name="rep">
-                  <option value="">Rep</option>
-                  {% for r in reps %}<option value="{{ r.username }}">{{ r.name }}</option>{% endfor %}
-                </select>
-                <input type="date" name="hold_until" title="Hold until (optional)">
-                <input name="note" maxlength="300" placeholder="Note, e.g. quote Q-1182">
-                <button>Reserve</button>
-              </form>
-            </details>
-            <details style="margin-top:8px">
-              <summary style="cursor:pointer;font-weight:600">Mark Not for sale</summary>
-              <form method="post" action="/unit/{{ u.id }}/not-for-sale" style="margin-top:8px">
-                <input name="reason" maxlength="300" required placeholder="Why, e.g. loaner, demo, kept for parts">
-                <button>Mark Not for sale</button>
-              </form>
-            </details>
-          {% endif %}
-        {% endif %}
-      {% elif can('sale_manage') and not mark and u.status in ('On loan', 'Rental') %}
-        <form method="post" action="/unit/{{ u.id }}/not-for-sale">
-          <input name="reason" maxlength="300" required placeholder="Why, e.g. loaner, demo">
-          <button>Mark Not for sale</button>
-        </form>
-      {% endif %}
-      {% if sale and sale.status == 'Returned' %}
-        <p class="muted" style="margin:8px 0 0">Earlier sale <a href="/sales/{{ sale.id }}">{{ sale.code }}</a> to {{ sale.customer }} was returned.</p>
-      {% endif %}
+    {% elif mark and mark.kind == 'reserved' %}
+      <p style="margin:0"><span class="pill" style="background:#fff2d6;color:#7a5200">Reserved</span>
+        for <b>{{ mark.customer }}</b>{% if mark.rep %} · rep {{ names.get(mark.rep, mark.rep) }}{% endif %}{% if mark.hold_until %} ·
+        {% if mark.hold_until < today %}<b style="color:#a23b3b">hold expired {{ mark.hold_until|day }}</b>{% else %}held until {{ mark.hold_until|day }}{% endif %}{% endif %}{% if mark.reason %} · {{ mark.reason }}{% endif %}</p>
+    {% elif mark %}
+      <p style="margin:0"><span class="pill" style="background:#eceff2;color:#5d6b78">Not for sale</span> {{ mark.reason }}</p>
+    {% elif sale and sale.status == 'Returned' %}
+      <p class="muted" style="margin:0">Sale <a href="/sales/{{ sale.id }}">{{ sale.code }}</a> to {{ sale.customer }} was returned.</p>
     {% endif %}
+    {% if can('sale_manage') %}<p class="muted" style="margin:6px 0 0">Sales, holds and returns are done on the <a href="/sales">Sales</a> page.</p>{% endif %}
   </div>
 
 {% elif mode == 'slip' %}
@@ -164,24 +92,93 @@
   .sl-grid .wide { grid-column: 1 / -1; }
   .sl-grid button { justify-self: start; align-self: end; }
   .log-entry { padding: 8px 0; border-bottom: 1px solid #eaf0f5; }
+  .sl-modules details { border-bottom: 1px solid #eaf0f5; padding: 10px 0; }
+  .sl-modules details:last-child { border-bottom: 0; }
+  .sl-modules summary { cursor: pointer; font-weight: 700; font-size: 16px; }
+  .sl-modules form { margin-top: 10px; }
 </style>
 
 {% if mode == 'list' %}
   <h1 style="margin-bottom:4px">Sales</h1>
-  <p class="muted" style="margin:0 0 14px">Stock sold from the app (v1.36). To sell an item, open it and use <b>Record a sale</b> in its Sale box.
-    Sales to ship wait in <a href="/shipping">Shipping → Outbound</a>.</p>
-  <div class="sl-tabs">
-    {% for key, label in shows %}
-      <a href="/sales?show={{ key }}" class="{% if key == show %}on{% endif %}">{{ label }}{% if key == 'open' %} ({{ counts.get('To ship', 0) }}){% elif key == 'done' %} ({{ counts.get('Shipped', 0) + counts.get('Picked up', 0) }}){% elif key == 'returned' %} ({{ counts.get('Returned', 0) }}){% endif %}</a>
-    {% endfor %}
+  <p class="muted" style="margin:0 0 14px">Sell, hold and take back stock here (v1.37). Sales to ship wait in <a href="/shipping">Shipping → Outbound</a>;
+    only Admin and Sales see prices and invoice numbers.</p>
+  {% if error %}<div class="msg" style="border-left:4px solid #a23b3b">{{ error }}</div>{% endif %}
+  {%- macro picker(name, list_id, rows, placeholder) -%}
+    <input name="{{ name }}" value="{{ form.get(name, '') }}" data-combo="{{ list_id }}" data-strict required autocomplete="off" placeholder="{{ placeholder }}">
+  {%- endmacro %}
+  <datalist id="dl-forsale">{% for p in forsale %}<option value="{{ p.label }}" data-name="{{ p.note }}"></option>{% endfor %}</datalist>
+  <datalist id="dl-markable">{% for p in markable %}<option value="{{ p.label }}" data-name="{{ p.note }}"></option>{% endfor %}</datalist>
+  <datalist id="dl-sold">{% for p in sold %}<option value="{{ p.label }}" data-name="{{ p.note }}"></option>{% endfor %}</datalist>
+
+  <div class="panel sl-modules">
+    <details id="sell" {% if panel == 'sell' %}open{% endif %}>
+      <summary>Record a sale</summary>
+      <form method="post" action="/sales/new" class="sl-grid">
+        <div class="wide"><label>Item (CC- code or serial)</label>{{ picker('item', 'dl-forsale', forsale, 'Start typing a code, model or serial') }}</div>
+        <div><label>Customer</label><input name="customer" value="{{ form.get('customer', '') }}" data-combo="customers" data-strict required autocomplete="off" placeholder="Pick a customer"></div>
+        <div><label>Rep</label><select name="rep"><option value="">—</option>{% for r in reps %}<option value="{{ r.username }}" {% if form.get('rep', g.user.username) == r.username %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></div>
+        <div><label>Price</label><input name="price" value="{{ form.get('price', '') }}" data-money inputmode="decimal" required placeholder="e.g. 1250.00"></div>
+        <div><label>Sale date</label><input type="date" name="sale_date" value="{{ form.get('sale_date', today) }}"></div>
+        <div><label>Invoice # <span class="muted">(can be added later)</span></label><input name="invoice" maxlength="60" value="{{ form.get('invoice', '') }}"></div>
+        <div><label>Customer PO</label><input name="po" maxlength="60" value="{{ form.get('po', '') }}"></div>
+        <div class="wide"><label>Ship to <span class="muted">(blank = the customer's shipping address)</span></label><textarea name="ship_to" rows="2" maxlength="500">{{ form.get('ship_to', '') }}</textarea></div>
+        <div class="wide"><label>Notes</label><input name="notes" maxlength="2000" value="{{ form.get('notes', '') }}"></div>
+        <div class="wide" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+          <label style="font-weight:400;display:inline"><input type="radio" name="delivery" value="ship" style="width:auto" {% if form.get('delivery') != 'pickup' %}checked{% endif %}> Ship it</label>
+          <label style="font-weight:400;display:inline"><input type="radio" name="delivery" value="pickup" style="width:auto" {% if form.get('delivery') == 'pickup' %}checked{% endif %}> Customer picks it up</label>
+          <button>Record sale</button>
+        </div>
+      </form>
+      <p class="muted" style="margin:6px 0 0">Only items in stock show up (not Not for sale, not in repair). A reserved item can only be sold to the customer it's held for.</p>
+    </details>
+    <details id="mark" {% if panel == 'mark' %}open{% endif %}>
+      <summary>Reserve or mark Not for sale</summary>
+      <form method="post" action="/sales/mark" class="sl-grid">
+        <div class="wide"><label>Item (CC- code or serial)</label>{{ picker('item', 'dl-markable', markable, 'Start typing a code, model or serial') }}</div>
+        <div class="wide" style="display:flex;gap:16px;flex-wrap:wrap">
+          <label style="font-weight:400;display:inline"><input type="radio" name="kind" value="reserved" style="width:auto" {% if form.get('kind', 'reserved') == 'reserved' %}checked{% endif %}> Reserve for a customer</label>
+          <label style="font-weight:400;display:inline"><input type="radio" name="kind" value="nfs" style="width:auto" {% if form.get('kind') == 'nfs' %}checked{% endif %}> Not for sale</label>
+        </div>
+        <div><label>Customer <span class="muted">(reserve)</span></label><input name="customer" value="{{ form.get('customer', '') if panel == 'mark' else '' }}" data-combo="customers" data-strict autocomplete="off" placeholder="Pick a customer"></div>
+        <div><label>Rep <span class="muted">(reserve)</span></label><select name="rep"><option value="">—</option>{% for r in reps %}<option value="{{ r.username }}" {% if form.get('rep', g.user.username) == r.username %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></div>
+        <div><label>Hold until <span class="muted">(reserve, optional)</span></label><input type="date" name="hold_until" value="{{ form.get('hold_until', '') }}"></div>
+        <div><label>Reason / note</label><input name="reason" maxlength="300" value="{{ form.get('reason', '') if panel == 'mark' else '' }}" placeholder="Quote #, or why it's not for sale"></div>
+        <button>Save</button>
+      </form>
+      <p class="muted" style="margin:6px 0 0">A reserved item can't be sold to anyone else or loaned out. A Not for sale item (loaner, demo, parts) can still be loaned.
+        Clear either one in the list below.</p>
+    </details>
+    <details id="return" {% if panel == 'return' %}open{% endif %}>
+      <summary>Record a return</summary>
+      <form method="post" action="/sales/return" class="sl-grid">
+        <div class="wide"><label>Sold item (CC- code or serial)</label>{{ picker('item', 'dl-sold', sold, 'Start typing a code, serial or SL- number') }}</div>
+        <div class="wide"><label>Reason</label><input name="reason" maxlength="500" required value="{{ form.get('reason', '') if panel == 'return' else '' }}" placeholder="e.g. DOA, returned under the 30-day policy, customer cancelled"></div>
+        <div><label>Back to shelf</label><input name="location" value="{{ form.get('location', '') }}" data-combo="dl-places" data-strict required autocomplete="off" placeholder="Pick a shelf"></div>
+        <button>Record return</button>
+      </form>
+      <p class="muted" style="margin:6px 0 0">Only items in a sale that isn't returned yet show up. An unshipped sale is cancelled the same way.
+        The item goes back in stock on that shelf; the sale is kept, marked Returned.</p>
+    </details>
   </div>
-  <div class="panel" style="padding:0;overflow:hidden">
+
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div class="sl-tabs" style="margin:0">
+      {% for key, label in shows %}
+        <a href="/sales?show={{ key }}&who={{ who }}" class="{% if key == show %}on{% endif %}">{{ label }}{% if key == 'open' %} ({{ counts.get('To ship', 0) }}){% elif key == 'done' %} ({{ counts.get('Shipped', 0) + counts.get('Picked up', 0) }}){% elif key == 'returned' %} ({{ counts.get('Returned', 0) }}){% endif %}</a>
+      {% endfor %}
+    </div>
+    <div class="sl-tabs" style="margin:0">
+      <a href="/sales?show={{ show }}&who=mine" class="{% if who == 'mine' %}on{% endif %}">My sales</a>
+      <a href="/sales?show={{ show }}&who=all" class="{% if who == 'all' %}on{% endif %}">Everyone</a>
+    </div>
+  </div>
+  <div class="panel" style="padding:0;overflow:hidden;margin-top:12px">
     <div class="tablewrap">
       <table>
         <tr><th>Sale</th><th>Date</th><th>Customer</th><th>Item</th><th>Serial</th><th>Rep</th><th>Price</th><th>Invoice #</th><th>Status</th></tr>
         {% for s in rows %}
           <tr>
-            <td><a href="/sales/{{ s.id }}"><b>{{ s.code }}</b></a></td>
+            <td style="white-space:nowrap"><a href="/sales/{{ s.id }}"><b>{{ s.code }}</b></a></td>
             <td style="white-space:nowrap">{{ s.sale_date|day }}</td>
             <td>{% if s.client_id %}<a href="/clients/{{ s.client_id }}">{{ s.customer }}</a>{% else %}{{ s.customer or '—' }}{% endif %}</td>
             <td><a href="/unit/{{ s.unit_id }}">{{ s.inventory_code or '' }}</a> {{ s.product_raw or '' }}</td>
@@ -192,26 +189,29 @@
             <td><span class="pill {% if s.status == 'To ship' %}to-ship{% elif s.status == 'Returned' %}returned{% endif %}">{{ s.status }}</span></td>
           </tr>
         {% else %}
-          <tr><td colspan="9" class="muted">No sales here yet.</td></tr>
+          <tr><td colspan="9" class="muted">{% if who == 'mine' %}None of your sales here. Switch to Everyone to see all.{% else %}No sales here yet.{% endif %}</td></tr>
         {% endfor %}
       </table>
     </div>
   </div>
-  <div class="panel">
-    <h2 style="margin:0 0 6px;font-size:17px">Reserved items</h2>
-    <p class="muted" style="margin:0 0 10px">Held for a customer. A hold past its date is in red; clear it on the item's page if it's no longer needed.</p>
+  <div class="panel" id="marks">
+    <h2 style="margin:0 0 6px;font-size:17px">Reserved and Not for sale</h2>
+    <p class="muted" style="margin:0 0 10px">A hold past its date is in red. Clear one when it's no longer needed: the item is for sale again.</p>
+    <div class="tablewrap">
     <table>
-      <tr><th>Item</th><th>Serial</th><th>Held for</th><th>Rep</th><th>Until</th><th>Note</th></tr>
-      {% for m in reserved %}
-        <tr><td><a href="/unit/{{ m.unit_id }}#sale">{{ m.inventory_code or '' }}</a> {{ m.product_raw or '' }}</td><td>{{ m.serial or '—' }}</td>
-          <td>{% if m.client_id %}<a href="/clients/{{ m.client_id }}">{{ m.customer }}</a>{% else %}{{ m.customer or '—' }}{% endif %}</td>
+      <tr><th>Item</th><th>Serial</th><th>Mark</th><th>For / why</th><th>Rep</th><th>Until</th><th></th></tr>
+      {% for m in marks %}
+        <tr><td><a href="/unit/{{ m.unit_id }}">{{ m.inventory_code or ('#' ~ m.unit_id) }}</a> {{ m.product_raw or '' }}</td><td>{{ m.serial or '—' }}</td>
+          <td><span class="pill {% if m.kind == 'nfs' %}returned{% else %}to-ship{% endif %}">{{ 'Reserved' if m.kind == 'reserved' else 'Not for sale' }}</span></td>
+          <td>{% if m.kind == 'reserved' %}{% if m.client_id %}<a href="/clients/{{ m.client_id }}">{{ m.customer }}</a>{% else %}{{ m.customer or '—' }}{% endif %}{% if m.reason %} · {{ m.reason }}{% endif %}{% else %}{{ m.reason or '—' }}{% endif %}</td>
           <td>{{ names.get(m.rep, m.rep) if m.rep else '—' }}</td>
           <td class="{% if m.hold_until and m.hold_until < today %}late{% endif %}" style="white-space:nowrap">{{ m.hold_until|day if m.hold_until else '—' }}</td>
-          <td>{{ m.reason or '' }}</td></tr>
+          <td><form method="post" action="/sales/clear/{{ m.unit_id }}" style="margin:0"><button class="secondary" style="margin:0">Clear</button></form></td></tr>
       {% else %}
-        <tr><td colspan="6" class="muted">Nothing reserved.</td></tr>
+        <tr><td colspan="7" class="muted">Nothing reserved or marked Not for sale.</td></tr>
       {% endfor %}
     </table>
+    </div>
   </div>
 
 {% elif mode == 'detail' %}

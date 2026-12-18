@@ -1,4 +1,4 @@
-"""v1.36 tests: selling stock. Reserved and Not for sale marks, Record a sale (ship or pick up), prices and invoice #s only
+"""v1.36 tests (v1.37: the actions moved to the Sales page): selling stock. Reserved and Not for sale marks, Record a sale (ship or pick up), prices and invoice #s only
 for Admin and Sales, stock orders in Shipping → Outbound, Mark shipped, packing slip without prices, edit a sale, returns
 and cancelled sales, Product history lines, and who can do what.
 Usage: python test136.py <app dir> <db>"""
@@ -39,37 +39,45 @@ u1, u2, u3, u4 = free_units(4)
 cl1, cl2 = db.execute("SELECT * FROM clients WHERE status='Active' ORDER BY id LIMIT 2").fetchall()
 shelf = choices.PLACES[0]
 unit = lambda uid: q1('SELECT * FROM units WHERE id=?', uid)
+item = lambda uid: unit(uid)['inventory_code'] or f'#{uid}'
+# v1.37: selling, holds and returns moved from the item page to the Sales page (an item is picked by its code)
+def sell(cl, uid, **data): return cl.post('/sales/new', data=dict(item=item(uid), **data), headers=H)
+def reserve(cl, uid, **data): return cl.post('/sales/mark', data=dict(item=item(uid), kind='reserved', **data), headers=H)
+def nfs(cl, uid, reason): return cl.post('/sales/mark', data=dict(item=item(uid), kind='nfs', reason=reason), headers=H)
+def said(r, text): return text in r.get_data(as_text=True)
 
 # ---------------- who sees the Sale box ----------------
-html = page(sales, f'/unit/{u1}')
-check('id="sale"' in html and f'action="/unit/{u1}/sell"' in html and 'In stock and for sale' in html, 'Sales: Sale box with Record a sale')
-check(f'action="/unit/{u1}/sell"' not in page(ship, f'/unit/{u1}'), 'Shipping: no Record a sale')
+html = page(sales, '/sales')
+check('action="/sales/new"' in html and 'action="/sales/mark"' in html and 'action="/sales/return"' in html and item(u1) in html, 'Sales page: the three modules')
+check('action="/sales/new"' not in page(sales, f'/unit/{u1}') and 'id="sale"' not in page(sales, f'/unit/{u1}'), 'item page: no sale forms, no box while for sale')
 check('id="sale"' not in page(tech, f'/unit/{u1}'), 'Technician: no Sale box')
 check(tech.get('/sales').status_code == 403 and ship.get('/sales').status_code == 403, '/sales: Admin and Sales only')
-tech.post(f'/unit/{u1}/sell', data={'customer': cl1['client_code'], 'price': '10'}, headers=H)
-ship.post(f'/unit/{u1}/sell', data={'customer': cl1['client_code'], 'price': '10'}, headers=H)
+sell(tech, u1, customer=cl1['client_code'], price='10')
+sell(ship, u1, customer=cl1['client_code'], price='10')
 check(unit(u1)['status'] == 'Active', 'Technician and Shipping cannot sell')
 
 # ---------------- Reserved ----------------
-sales.post(f'/unit/{u1}/reserve', data={'customer': cl1['client_code'], 'rep': SALES_USER, 'hold_until': '2026-01-31', 'note': 'quote Q-1'}, headers=H)
+reserve(sales, u1, customer=cl1['client_code'], rep=SALES_USER, hold_until='2026-01-31', reason='quote Q-1')
 m = q1('SELECT * FROM stock_marks WHERE unit_id=?', u1)
 check(m and m['kind'] == 'reserved' and m['client_id'] == cl1['id'] and m['hold_until'] == '2026-01-31', 'reserved')
 html = page(sales, '/inventory?q=' + (unit(u1)['inventory_code'] or ''))
 check('Reserved (expired)' in html, 'stock list: Reserved pill, expired hold')
 html = page(sales, f'/unit/{u1}')
-check('Reserved' in html and cl1['name'] in html and 'hold expired' in html and 'Clear the hold' in html, 'item page: hold shown')
+check('Reserved' in html and cl1['name'] in html and 'hold expired' in html and 'action="/sales/clear' not in html, 'item page: hold shown, read-only')
+check(f'action="/sales/clear/{u1}"' in page(sales, '/sales'), 'Sales page: Clear button')
+check(item(u1) + ' ·' not in page(sales, '/sales').split('id="dl-markable"')[1].split('</datalist>')[0], 'a held item is not offered to reserve again')
 check('Reserved for ' + cl1['name'] in page(sales, f'/unit/{u1}'), 'reservation in the Product history')
 sales.post(f'/unit/{u1}/loan-out', data={'customer': cl2['client_code']}, headers=H)
 check(unit(u1)['status'] == 'Active' and any('reserved for' in x for x in flashes(sales)), 'reserved: loan out refused')
-sales.post(f'/unit/{u1}/sell', data={'customer': cl2['client_code'], 'price': '100'}, headers=H)
-check(unit(u1)['status'] == 'Active' and any('Clear the hold first' in x for x in flashes(sales)), 'reserved: sale to someone else refused')
-check(cl1['name'] in page(sales, '/sales') and 'Reserved items' in page(sales, '/sales'), '/sales lists reserved items')
+r = sell(sales, u1, customer=cl2['client_code'], price='100')
+check(unit(u1)['status'] == 'Active' and r.status_code == 400 and said(r, 'Clear the hold first'), 'reserved: sale to someone else refused')
+check(cl1['name'] in page(sales, '/sales') and 'Reserved and Not for sale' in page(sales, '/sales'), '/sales lists reserved items')
 
 # ---------------- Record a sale (ship) ----------------
-sales.post(f'/unit/{u1}/sell', data={'customer': cl1['client_code'], 'price': '', 'delivery': 'ship'}, headers=H)
-check(unit(u1)['status'] == 'Active' and any('price' in x for x in flashes(sales)), 'price required')
-r = sales.post(f'/unit/{u1}/sell', data={'customer': cl1['client_code'], 'rep': SALES_USER, 'price': '$1,250.00', 'invoice': 'INV-77',
-               'po': 'PO-55', 'delivery': 'ship', 'ship_to': '1 Test Way\nSpringfield', 'notes': '<script>x</script>'}, headers=H)
+r = sell(sales, u1, customer=cl1['client_code'], price='', delivery='ship', po='PO-KEEP')
+check(unit(u1)['status'] == 'Active' and said(r, 'Enter the sale price') and said(r, 'value="PO-KEEP"'), 'price required, form kept')
+r = sell(sales, u1, customer=cl1['client_code'], rep=SALES_USER, price='$1,250.00', invoice='INV-77',
+         po='PO-55', delivery='ship', ship_to='1 Test Way\nSpringfield', notes='<script>x</script>')
 s1 = q1('SELECT * FROM sales WHERE unit_id=?', u1)
 check(s1 and s1['code'] == f"SL-{s1['id']:05d}" and s1['status'] == 'To ship' and s1['price'] == 1250.0 and s1['invoice'] == 'INV-77', 'sale recorded')
 check(unit(u1)['status'] == 'Sold archive' and q1('SELECT * FROM stock_marks WHERE unit_id=?', u1) is None, 'item Sold, hold cleared')
@@ -101,7 +109,7 @@ ship.post(f"/sales/{s1['id']}/ship", data={'carrier': 'UPS', 'tracking': '1Z999'
 x = q1('SELECT * FROM sales WHERE id=?', s1['id'])
 check(x['status'] == 'Shipped' and x['tracking'] == '1Z999' and x['shipped_at'], 'shipped')
 html = page(ship, '/shipping?tab=outbound')
-check('Stock orders shipped recently' in html and '1Z999' in html, 'recently shipped list')
+check('Recently shipped' in html and '1Z999' in html, 'recently shipped list')
 check('shipped · UPS 1Z999' in page(sales, f'/unit/{u1}'), 'shipped in the Product history')
 
 # ---------------- edit (price stays private) ----------------
@@ -125,41 +133,41 @@ x = q1('SELECT * FROM sales WHERE id=?', s1['id'])
 check(x['status'] == 'Returned' and x['return_reason'] == 'DOA on arrival', 'returned')
 check(unit(u1)['status'] == 'Active' and unit(u1)['physical_location'] == shelf, 'item back in stock on the shelf')
 html = page(sales, f'/unit/{u1}')
-check('returned by the customer' in html and f'Returned from sale {s1["code"]}' in html and 'was returned' in html, 'return in the history')
+check('returned by the customer' in html and f'Returned from sale {s1["code"]}' in html, 'return in the history')
 sales.post(f"/sales/{s1['id']}/return", data={'reason': 'again', 'location': shelf}, headers=H)
 check(any('already returned' in x for x in flashes(sales)), 'second return refused')
 
 # ---------------- pick-up sale, cancel before shipping ----------------
-sales.post(f'/unit/{u2}/sell', data={'customer': cl2['client_code'], 'price': '500', 'delivery': 'pickup'}, headers=H)
+sell(sales, u2, customer=cl2['client_code'], price='500', delivery='pickup')
 s2 = q1('SELECT * FROM sales WHERE unit_id=?', u2)
 check(s2['status'] == 'Picked up' and s2['shipped_at'] and unit(u2)['status'] == 'Sold archive', 'pick-up sale skips shipping')
 check(s2['code'] not in page(ship, '/shipping?tab=outbound'), 'pick-up not in Outbound')
-sales.post(f'/unit/{u3}/sell', data={'customer': cl2['client_code'], 'price': '75', 'delivery': 'ship'}, headers=H)
+sell(sales, u3, customer=cl2['client_code'], price='75', delivery='ship')
 s3 = q1('SELECT * FROM sales WHERE unit_id=?', u3)
 check('Cancel the sale' in page(sales, f"/sales/{s3['id']}"), 'not shipped yet: Cancel the sale')
 sales.post(f"/sales/{s3['id']}/return", data={'reason': 'changed their mind', 'location': shelf}, headers=H)
 check(q1('SELECT status FROM sales WHERE id=?', s3['id'])[0] == 'Returned' and unit(u3)['status'] == 'Active', 'cancelled sale')
 check('cancelled before shipping' in page(sales, f'/unit/{u3}'), 'cancel in the history')
-sales.post(f'/unit/{u2}/sell', data={'customer': cl2['client_code'], 'price': '1'}, headers=H)
+sell(sales, u2, customer=cl2['client_code'], price='1')
 check(q1('SELECT COUNT(*) FROM sales WHERE unit_id=?', u2)[0] == 1, 'sold item cannot be sold again')
 
 # ---------------- Not for sale ----------------
-sales.post(f'/unit/{u4}/not-for-sale', data={'reason': ''}, headers=H)
+nfs(sales, u4, '')
 check(q1('SELECT * FROM stock_marks WHERE unit_id=?', u4) is None, 'Not for sale needs a reason')
-sales.post(f'/unit/{u4}/not-for-sale', data={'reason': 'loaner'}, headers=H)
+nfs(sales, u4, 'loaner')
 check(q1('SELECT kind FROM stock_marks WHERE unit_id=?', u4)[0] == 'nfs', 'marked Not for sale')
-sales.post(f'/unit/{u4}/sell', data={'customer': cl1['client_code'], 'price': '5'}, headers=H)
-check(unit(u4)['status'] == 'Active' and any('Not for sale' in x for x in flashes(sales)), 'Not for sale: sale refused')
+r = sell(sales, u4, customer=cl1['client_code'], price='5')
+check(unit(u4)['status'] == 'Active' and said(r, 'Pick the item from the list'), 'Not for sale: sale refused')
 check('Not for sale' in page(sales, '/inventory?q=' + (unit(u4)['inventory_code'] or '')), 'stock list: Not for sale pill')
 sales.post(f'/unit/{u4}/loan-out', data={'customer': cl1['client_code']}, headers=H)
 check(unit(u4)['status'] == 'On loan', 'Not for sale can still be loaned out')
-sales.post(f'/unit/{u4}/clear-mark', data={'reason': 'back in the pool'}, headers=H)
+sales.post(f'/sales/clear/{u4}', data={'reason': 'back in the pool'}, headers=H)
 check(q1('SELECT * FROM stock_marks WHERE unit_id=?', u4) is None and 'Not for sale cleared' in page(sales, f'/unit/{u4}'), 'cleared')
 
 # ---------------- in repair ----------------
 adm.post(f'/unit/{u3}/send-to-repair', data={'reason': 'noisy'}, headers=H)
-sales.post(f'/unit/{u3}/sell', data={'customer': cl1['client_code'], 'price': '5'}, headers=H)
-check(unit(u3)['status'] == 'Active' and any('in repair' in x for x in flashes(sales)), 'item in repair cannot be sold')
+r = sell(sales, u3, customer=cl1['client_code'], price='5')
+check(unit(u3)['status'] == 'Active' and said(r, 'not in repair'), 'item in repair cannot be sold')
 
 check(s1['code'] in page(sales, '/sales?show=returned') and s2['code'] in page(sales, '/sales?show=done'), '/sales tabs')
 db.close()

@@ -5,12 +5,12 @@
       Reserved       held for a customer (customer, rep, hold until, note); can't be sold to anyone else or loaned out.
                      A hold past its date shows as expired but isn't cleared by itself.
       Not for sale   kept back with a reason (parts, demo, loaner, ...); can still be loaned out.
-    Sold           Record a sale on the item page: customer, price, sale date, invoice #, customer PO, rep, ship to,
+    Sold           Record a sale on the Sales page (v1.37; on the item page in v1.36): pick the item, customer, price, sale date, invoice #, customer PO, rep, ship to,
                    and Ship or Customer picks it up. The item becomes Sold archive and the sale gets a code SL-00001.
                      Ship       the sale waits in Shipping → Outbound (To ship) with its shelf; Shipping prints the
                                 packing slip (never prices) and marks it Shipped with carrier + tracking.
                      Pick up    skips Shipping: the sale is Picked up at once.
-    Returned       a return (or a cancelled sale) puts the item back on a shelf as Active, with a reason; the sale is
+    Returned       a return (Sales page: pick the sold item; or the sale's own page), or a cancelled sale, puts the item back on a shelf as Active, with a reason; the sale is
                    kept, marked Returned.
 
     Who: sale_manage (SuperAdmin, Admin, Sales) records sales, holds, Not for sale and returns, and is the only role
@@ -162,7 +162,8 @@ def register_sales_routes(app, conn, base_dir):
                            tracking_url=tracking_url, today=date.today().isoformat(), **ctx)
 
     def sale_box(unit):
-        """The Sale box on a stock item page (dashboard.html): Record a sale, Reserve, Not for sale, or the sale it went to."""
+        """A read-only Sale line on a stock item page (dashboard.html) since v1.37: what it was sold or held as, linking to
+        the Sales page, where everything is done."""
         if unit is None or not (can('sale_manage') or can('shipping_view')):
             return ''
         c = conn()
@@ -170,49 +171,113 @@ def register_sales_routes(app, conn, base_dir):
             uid = unit['id']
             mark = mark_for(c, uid)
             sale = latest_sale(c, uid)
-            in_repair = c.execute("""SELECT inventory_code FROM core_items WHERE source_unit_id=?
-                                     AND stage NOT IN ('Converted to Stock','Returned to Stock','Archived','Voided')""", (uid,)).fetchone()
-            reps = staff_reps(c) if can('sale_manage') else []
-            names = {r['username']: r['name'] for r in reps}
-            if mark and mark['rep'] and mark['rep'] not in names:
+            names = {}
+            if mark and mark['rep']:
                 names[mark['rep']] = rep_name(c, mark['rep'])
         finally:
             c.close()
-        if not (can('sale_manage') or mark or sale):
+        if not (mark or sale):
             return ''
-        return Markup(render_template_string(body, mode='box', u=unit, mark=dict(mark) if mark else None, sale=sale, reps=reps,
-                                             names=names, in_repair=in_repair, can=can, today=date.today().isoformat(), MARKS=MARKS))
+        return Markup(render_template_string(body, mode='box', u=unit, mark=dict(mark) if mark else None, sale=sale,
+                                             names=names, can=can, today=date.today().isoformat(), MARKS=MARKS))
 
     app.jinja_env.globals['sale_box'] = sale_box
 
-    def load_unit(c, uid):
-        u = c.execute('SELECT * FROM units WHERE id=?', (uid,)).fetchone()
-        if u is None:
-            c.close()
-            abort(404)
-        return u
+    # ---- Item pickers on the Sales page (v1.37): a CC- code or serial, picked from a list of the items that qualify ----
+    OPEN_CORE = """EXISTS (SELECT 1 FROM core_items k WHERE k.source_unit_id=u.id
+                   AND k.stage NOT IN ('Converted to Stock','Returned to Stock','Archived','Voided'))"""
 
-    @app.post('/unit/<int:uid>/sell')
-    def unit_sell(uid):
+    def label(u):
+        return ' · '.join(x for x in [u['inventory_code'] or f"#{u['id']}", u['product_raw'] or '',
+                                      f"S/N {u['serial']}" if u['serial'] else ''] if x)
+
+    def pools(c):
+        """The three pick lists: for sale (Active, not Not for sale, not in repair), markable (in stock or out on loan /
+        rental), and sold (its latest sale isn't returned). Each row: id, label, note."""
+        forsale = [dict(id=u['id'], label=label(u), note=f"reserved for {u['held_for']}" if u['held_for'] else '')
+                   for u in c.execute(f"""SELECT u.*, m.customer held_for FROM units u LEFT JOIN stock_marks m ON m.unit_id=u.id
+                                          WHERE u.status='Active' AND u.voided_at IS NULL AND COALESCE(m.kind,'')<>'nfs'
+                                          AND NOT {OPEN_CORE} ORDER BY u.inventory_code, u.id""")]
+        markable = [dict(id=u['id'], label=label(u), note=u['status'] if u['status'] != 'Active' else '')
+                    for u in c.execute("""SELECT u.* FROM units u LEFT JOIN stock_marks m ON m.unit_id=u.id
+                                          WHERE u.status IN ('Active','On loan','Rental') AND u.voided_at IS NULL AND m.unit_id IS NULL
+                                          ORDER BY u.inventory_code, u.id""")]
+        sold = [dict(id=u['id'], label=label(u) + f" · {u['code']}", note=f"{u['customer'] or ''} · {u['sale_status']}", sale_id=u['sale_id'])
+                for u in c.execute("""SELECT u.*, s.id sale_id, s.code, s.customer, s.status sale_status FROM sales s JOIN units u ON u.id=s.unit_id
+                                      WHERE s.status<>'Returned' AND u.status='Sold archive'
+                                      AND s.id=(SELECT MAX(id) FROM sales x WHERE x.unit_id=u.id) ORDER BY s.id DESC""")]
+        return {'forsale': forsale, 'markable': markable, 'sold': sold}
+
+    def pick(c, text, pool):
+        """The pool row for what was typed or picked: the list's text, a CC- code, #id, or a serial. None if not in the pool."""
+        text = ' '.join(str(text or '').split())
+        if not text:
+            return None
+        by_id = {p['id']: p for p in pool}
+        for p in pool:
+            if p['label'].lower() == text.lower():
+                return p
+        first = text.split(' · ')[0].strip()
+        if first.startswith('#') and first[1:].isdigit():
+            return by_id.get(int(first[1:]))
+        row = c.execute('SELECT id FROM units WHERE UPPER(inventory_code)=UPPER(?)', (first,)).fetchone()
+        if row:
+            return by_id.get(row['id'])
+        hits = [r['id'] for r in c.execute('SELECT id FROM units WHERE UPPER(serial)=UPPER(?)', (first.replace('S/N ', ''),)) if r['id'] in by_id]
+        return by_id.get(hits[0]) if len(hits) == 1 else None
+
+    def is_admin_like():
+        roles = set((g.user['roles'] or '').split(',')) if g.get('user') else set()
+        return bool(roles & {'Admin', 'SuperAdmin'})
+
+    def render_sales(form=None, panel=None, error=None, status=200):
+        show = request.args.get('show', 'open')
+        if show not in dict(SHOW):
+            show = 'open'
+        who = request.args.get('who') or ('all' if is_admin_like() else 'mine')
+        if who not in ('mine', 'all'):
+            who = 'mine'
+        me = g.user['username']
+        where = {'open': "s.status='To ship'", 'done': "s.status IN ('Shipped','Picked up')", 'returned': "s.status='Returned'", 'all': '1=1'}[show]
+        params = []
+        if who == 'mine':
+            where += ' AND (s.rep=? OR s.created_by=?)'
+            params = [me, me]
         c = conn()
-        u = load_unit(c, uid)
-        back = redirect(url_for('unit', uid=uid) + '#sale')
-        f = request.form
         try:
-            if u['status'] != 'Active':
-                raise ValueError('Only an item in stock (Active) can be sold.')
-            busy = c.execute("""SELECT inventory_code FROM core_items WHERE source_unit_id=?
-                                AND stage NOT IN ('Converted to Stock','Returned to Stock','Archived','Voided')""", (uid,)).fetchone()
-            if busy:
-                raise ValueError(f"This item is in repair ({busy['inventory_code']}). Return it to stock before selling it.")
+            rows = c.execute(f"""SELECT s.*, u.inventory_code, u.product_raw, u.serial FROM sales s JOIN units u ON u.id=s.unit_id
+                                 WHERE {where} ORDER BY s.sale_date DESC, s.id DESC LIMIT 500""", params).fetchall()
+            mine_sql = ' WHERE (rep=? OR created_by=?)' if who == 'mine' else ''
+            counts = {r['status']: r['n'] for r in c.execute('SELECT status, COUNT(*) n FROM sales' + mine_sql + ' GROUP BY status', params)}
+            marks = c.execute("""SELECT m.*, u.inventory_code, u.product_raw, u.serial FROM stock_marks m JOIN units u ON u.id=m.unit_id
+                                 ORDER BY m.kind DESC, COALESCE(m.hold_until, '9999'), m.at""").fetchall()
+            reps = staff_reps(c)
+            names = {r['username']: r['name'] for r in reps}
+            lists = pools(c)
+        finally:
+            c.close()
+        return page('Sales', mode='list', rows=rows, show=show, who=who, shows=SHOW, counts=counts, marks=marks, names=names, reps=reps,
+                    form=form or {}, panel=panel, error=error, **lists), status
+
+    @app.get('/sales')
+    def sales_list():
+        return render_sales(panel=request.args.get('open'))
+
+    @app.post('/sales/new')
+    def sales_new():
+        f = request.form
+        c = conn()
+        try:
+            p = pick(c, f.get('item'), pools(c)['forsale'])
+            if p is None:
+                raise ValueError('Pick the item from the list: in stock, not marked Not for sale, not in repair.')
+            uid = p['id']
             client = resolve_client(c, f.get('customer'))
             if client is None:
                 raise ValueError('Pick the customer from the list.')
             mark = mark_for(c, uid)
-            if mark and mark['kind'] == 'nfs':
-                raise ValueError('This item is marked Not for sale. Clear that first if it should be sold.')
             if mark and mark['kind'] == 'reserved' and mark['client_id'] and mark['client_id'] != client['id']:
-                raise ValueError(f"This item is reserved for {mark['customer']}. Clear the hold first to sell it to someone else.")
+                raise ValueError(f"That item is reserved for {mark['customer']}. Clear the hold first to sell it to someone else.")
             price = money(f.get('price'))
             sale_date = a_date(f.get('sale_date'), 'sale date') or date.today().isoformat()
             delivery = 'pickup' if f.get('delivery') == 'pickup' else 'ship'
@@ -222,8 +287,7 @@ def register_sales_routes(app, conn, base_dir):
                 raise ValueError('Pick the rep from the list.')
         except ValueError as e:
             c.close()
-            flash(str(e))
-            return back
+            return render_sales(form=f, panel='sell', error=str(e), status=400)
         now = now_iso()
         status = 'Picked up' if delivery == 'pickup' else 'To ship'
         try:
@@ -252,93 +316,107 @@ def register_sales_routes(app, conn, base_dir):
         flash(f'Sold as {code}. ' + ('Marked picked up.' if delivery == 'pickup' else "It's in Shipping → Outbound, waiting to ship."))
         return redirect(url_for('sale_detail', sid=sid))
 
-    @app.post('/unit/<int:uid>/reserve')
-    def unit_reserve(uid):
-        c = conn()
-        u = load_unit(c, uid)
-        back = redirect(url_for('unit', uid=uid) + '#sale')
+    @app.post('/sales/mark')
+    def sales_mark():
         f = request.form
+        kind = f.get('kind')
+        c = conn()
         try:
-            if u['status'] != 'Active':
-                raise ValueError('Only an item in stock (Active) can be reserved.')
-            mark = mark_for(c, uid)
-            if mark and mark['kind'] == 'nfs':
-                raise ValueError('This item is marked Not for sale. Clear that first if it should be reserved.')
-            client = resolve_client(c, f.get('customer'))
-            if client is None:
-                raise ValueError('Pick the customer the item is held for.')
-            until = a_date(f.get('hold_until'), 'hold-until date')
-            rep = clean(f.get('rep'), 60) or None
-            if rep and rep not in {r['username'] for r in staff_reps(c)}:
-                raise ValueError('Pick the rep from the list.')
+            p = pick(c, f.get('item'), pools(c)['markable'])
+            if p is None:
+                raise ValueError('Pick the item from the list (in stock or out on loan, and not already reserved or marked).')
+            uid = p['id']
+            status = c.execute('SELECT status FROM units WHERE id=?', (uid,)).fetchone()['status']
+            if kind == 'reserved':
+                if status != 'Active':
+                    raise ValueError('Only an item in stock (Active) can be reserved.')
+                client = resolve_client(c, f.get('customer'))
+                if client is None:
+                    raise ValueError('Pick the customer the item is held for.')
+                until = a_date(f.get('hold_until'), 'hold-until date')
+                rep = clean(f.get('rep'), 60) or None
+                if rep and rep not in {r['username'] for r in staff_reps(c)}:
+                    raise ValueError('Pick the rep from the list.')
+            elif kind == 'nfs':
+                if not clean(f.get('reason'), 300):
+                    raise ValueError('Say why it is not for sale (e.g. loaner, demo, kept for parts).')
+            else:
+                raise ValueError('Pick Reserve or Not for sale.')
         except ValueError as e:
             c.close()
-            flash(str(e))
-            return back
-        note = clean(f.get('note'), 300) or None
-        c.execute('INSERT OR REPLACE INTO stock_marks(unit_id, kind, client_id, customer, rep, hold_until, reason, actor, at) VALUES (?,?,?,?,?,?,?,?,?)',
-                  (uid, 'reserved', client['id'], client['name'], rep, until, note, actor(), now_iso()))
-        log(c, f"Reserved for {client['name']}" + (f' until {until}' if until else '') + (f' · {note}' if note else ''), uid)
+            return render_sales(form=f, panel='mark', error=str(e), status=400)
+        note = clean(f.get('reason'), 300) or None
+        if kind == 'reserved':
+            c.execute('INSERT INTO stock_marks(unit_id, kind, client_id, customer, rep, hold_until, reason, actor, at) VALUES (?,?,?,?,?,?,?,?,?)',
+                      (uid, 'reserved', client['id'], client['name'], rep, until, note, actor(), now_iso()))
+            log(c, f"Reserved for {client['name']}" + (f' until {until}' if until else '') + (f' · {note}' if note else ''), uid)
+            msg = f"{p['label'].split(' · ')[0]} reserved for {client['name']}."
+        else:
+            c.execute('INSERT INTO stock_marks(unit_id, kind, reason, actor, at) VALUES (?,?,?,?,?)', (uid, 'nfs', note, actor(), now_iso()))
+            log(c, 'Marked Not for sale: ' + note, uid)
+            msg = f"{p['label'].split(' · ')[0]} marked Not for sale."
         c.commit()
         c.close()
-        flash(f"Reserved for {client['name']}.")
-        return back
+        flash(msg)
+        return redirect(url_for('sales_list') + '#marks')
 
-    @app.post('/unit/<int:uid>/not-for-sale')
-    def unit_not_for_sale(uid):
+    @app.post('/sales/clear/<int:uid>')
+    def sales_clear(uid):
         c = conn()
-        u = load_unit(c, uid)
-        back = redirect(url_for('unit', uid=uid) + '#sale')
-        reason = clean(request.form.get('reason'), 300)
-        if u['status'] not in ('Active', 'On loan', 'Rental'):
-            c.close()
-            flash('Only an item in stock can be marked Not for sale.')
-            return back
-        if not reason:
-            c.close()
-            flash('Say why it is not for sale (e.g. loaner, demo, kept for parts).')
-            return back
-        old = mark_for(c, uid)
-        c.execute('INSERT OR REPLACE INTO stock_marks(unit_id, kind, reason, actor, at) VALUES (?,?,?,?,?)',
-                  (uid, 'nfs', reason, actor(), now_iso()))
-        log(c, 'Marked Not for sale: ' + reason + (f" (was reserved for {old['customer']})" if old and old['kind'] == 'reserved' else ''), uid)
-        c.commit()
-        c.close()
-        flash('Marked Not for sale.')
-        return back
-
-    @app.post('/unit/<int:uid>/clear-mark')
-    def unit_clear_mark(uid):
-        c = conn()
-        load_unit(c, uid)
         mark = mark_for(c, uid)
         if mark:
             c.execute('DELETE FROM stock_marks WHERE unit_id=?', (uid,))
             reason = clean(request.form.get('reason'), 300)
-            label = f"Hold for {mark['customer']} cleared" if mark['kind'] == 'reserved' else 'Not for sale cleared'
-            log(c, label + (f' · {reason}' if reason else ''), uid)
+            label_ = f"Hold for {mark['customer']} cleared" if mark['kind'] == 'reserved' else 'Not for sale cleared'
+            log(c, label_ + (f' · {reason}' if reason else ''), uid)
             c.commit()
-            flash(label + '. The item is for sale again.')
+            flash(label_ + '. The item is for sale again.')
         c.close()
-        return redirect(url_for('unit', uid=uid) + '#sale')
+        return redirect(url_for('sales_list') + '#marks')
 
-    @app.get('/sales')
-    def sales_list():
-        show = request.args.get('show', 'open')
-        if show not in dict(SHOW):
-            show = 'open'
-        where = {'open': "s.status='To ship'", 'done': "s.status IN ('Shipped','Picked up')", 'returned': "s.status='Returned'", 'all': '1=1'}[show]
+    @app.post('/sales/return')
+    def sales_return_pick():
+        f = request.form
         c = conn()
-        try:
-            rows = c.execute(f"""SELECT s.*, u.inventory_code, u.product_raw, u.serial FROM sales s JOIN units u ON u.id=s.unit_id
-                                 WHERE {where} ORDER BY s.sale_date DESC, s.id DESC LIMIT 500""").fetchall()
-            counts = {r['status']: r['n'] for r in c.execute('SELECT status, COUNT(*) n FROM sales GROUP BY status')}
-            reserved = c.execute("""SELECT m.*, u.inventory_code, u.product_raw, u.serial FROM stock_marks m JOIN units u ON u.id=m.unit_id
-                                    WHERE m.kind='reserved' ORDER BY COALESCE(m.hold_until, '9999'), m.at""").fetchall()
-            names = {r['username']: r['name'] for r in staff_reps(c)}
-        finally:
+        p = pick(c, f.get('item'), pools(c)['sold'])
+        if p is None:
             c.close()
-        return page('Sales', mode='list', rows=rows, show=show, shows=SHOW, counts=counts, reserved=reserved, names=names)
+            return render_sales(form=f, panel='return', error='Pick the item from the list of sold items.', status=400)
+        msg = do_return(c, p['sale_id'], f)
+        c.close()
+        if msg:
+            return render_sales(form=f, panel='return', error=msg, status=400)
+        return redirect(url_for('sale_detail', sid=p['sale_id']))
+
+    def do_return(c, sid, f):
+        """Return or cancel a sale. Returns an error message, or None when done (and flashes the result)."""
+        s = c.execute('SELECT * FROM sales WHERE id=?', (sid,)).fetchone()
+        u = c.execute('SELECT * FROM units WHERE id=?', (s['unit_id'],)).fetchone()
+        reason = clean(f.get('reason'), 500)
+        shelf = choices.location(f.get('location'))
+        if s['status'] == 'Returned':
+            return 'This sale was already returned.'
+        if u is None or u['status'] != 'Sold archive':
+            return 'The item is no longer marked sold, so it cannot be returned from this sale.'
+        if not reason:
+            return 'Say why it came back (or why the sale is cancelled).'
+        if not shelf or shelf in choices.STATUS_LOCATIONS:
+            return 'Pick the shelf it goes back to.'
+        now = now_iso()
+        was = s['status']
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            c.execute("UPDATE sales SET status='Returned', returned_at=?, return_reason=?, updated_at=? WHERE id=?", (now, reason, now, sid))
+            c.execute('INSERT INTO movements(unit_id,old_location,new_location,note,actor) VALUES (?,?,?,?,?)',
+                      (u['id'], u['physical_location'], shelf, f"Returned from sale {s['code']}", actor()))
+            c.execute("UPDATE units SET status='Active', physical_location=? WHERE id=?", (shelf, u['id']))
+            log(c, f"{s['code']} {'cancelled before shipping' if was == 'To ship' else 'returned by the customer'} · {reason}", u['id'], sid)
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+        flash(f"{s['code']} returned. The item is back in stock on {shelf}.")
+        return None
 
     @app.get('/sales/<int:sid>')
     def sale_detail(sid):
@@ -437,43 +515,13 @@ def register_sales_routes(app, conn, base_dir):
     @app.post('/sales/<int:sid>/return')
     def sale_return(sid):
         c = conn()
-        s = c.execute('SELECT * FROM sales WHERE id=?', (sid,)).fetchone()
-        if s is None:
+        if c.execute('SELECT 1 FROM sales WHERE id=?', (sid,)).fetchone() is None:
             c.close()
             abort(404)
-        u = c.execute('SELECT * FROM units WHERE id=?', (s['unit_id'],)).fetchone()
-        reason = clean(request.form.get('reason'), 500)
-        shelf = choices.location(request.form.get('location'))
-        if s['status'] == 'Returned':
-            msg = 'This sale was already returned.'
-        elif u is None or u['status'] != 'Sold archive':
-            msg = 'The item is no longer marked sold, so it cannot be returned from this sale.'
-        elif not reason:
-            msg = 'Say why it came back (or why the sale is cancelled).'
-        elif not shelf or shelf in choices.STATUS_LOCATIONS:
-            msg = 'Pick the shelf it goes back to.'
-        else:
-            msg = None
-        if msg:
-            c.close()
-            flash(msg)
-            return redirect(url_for('sale_detail', sid=sid))
-        now = now_iso()
-        was = s['status']
-        try:
-            c.execute('BEGIN IMMEDIATE')
-            c.execute("UPDATE sales SET status='Returned', returned_at=?, return_reason=?, updated_at=? WHERE id=?", (now, reason, now, sid))
-            c.execute('INSERT INTO movements(unit_id,old_location,new_location,note,actor) VALUES (?,?,?,?,?)',
-                      (u['id'], u['physical_location'], shelf, f"Returned from sale {s['code']}", actor()))
-            c.execute("UPDATE units SET status='Active', physical_location=? WHERE id=?", (shelf, u['id']))
-            log(c, f"{s['code']} {'cancelled before shipping' if was == 'To ship' else 'returned by the customer'} · {reason}", u['id'], sid)
-            c.commit()
-        except Exception:
-            c.rollback()
-            c.close()
-            raise
+        msg = do_return(c, sid, request.form)
         c.close()
-        flash(f"{s['code']} returned. The item is back in stock on {shelf}.")
+        if msg:
+            flash(msg)
         return redirect(url_for('sale_detail', sid=sid))
 
     @app.get('/sales/<int:sid>/slip')

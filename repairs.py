@@ -856,7 +856,8 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
     # the stage is logged as a plain stage move; otherwise one work-log entry carries both.
     @app.post('/repairs/<int:rid>/note')
     def repair_note(rid):
-        back = redirect(url_for('repair_detail', rid=rid))
+        back_to = request.form.get('back', '')       # v1.37: Shipping → Outbound's quick Shipped form comes back to the queue
+        back = redirect(back_to if back_to.startswith('/shipping') else url_for('repair_detail', rid=rid))
         if not can('rma_edit'):
             flash("Your role can't post ticket updates."); return back
         f = request.form

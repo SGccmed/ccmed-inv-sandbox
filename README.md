@@ -133,20 +133,26 @@ Three trackers that replace the old owed-cores and returns sheets, in the sideba
 - **Forgot your password?** on the sign-in page: type your username or work email and the app emails a link to choose a new password (works once, for 30 minutes; at most 3 an hour). It needs email set up and an email on the account; otherwise ask an Admin.
 - **Admin reset** (Users page → **Reset password**): type the three random words shown to confirm; the app makes a temporary password of random words and shows it once. Give it to the person; they must choose their own password when they next sign in. Admins reset Sales, Shipping and Technician accounts; SuperAdmins reset anyone; nobody resets their own here (use Change password).
 
-## Selling stock (since v1.36)
+## Selling stock (since v1.36; Sales page since v1.37)
 
 - **For sale:** every item in stock (Active) is for sale. Exceptions show as a second pill in the stock list:
   **Reserved** (held for a customer, with a rep and an optional "hold until" date; expired holds are marked) and
   **Not for sale** (with a reason: loaner, demo, parts...). A reserved item can't be sold to anyone else or loaned out;
   a Not for sale item can't be sold but can still be loaned.
-- **Record a sale** (Admin, Sales) in the item's **Sale** box: customer, price, sale date, invoice # (can be added later),
-  customer PO, rep, ship to (blank = the customer's shipping address), and **Ship it** or **Customer picks it up**.
-  The item becomes Sold and the sale gets a code (SL-00001). Prices and invoice numbers are only shown to Admin and Sales.
-- **Shipping → Outbound → Stock orders to ship:** each sale with its shelf. Print the **Packing slip** (never shows a price),
-  then pick the carrier, type the tracking number and click **Shipped**. Pick-up sales skip this step.
-- **Sales** (sidebar, Inventory group; Admin and Sales): every sale by status, and every reserved item.
-- **Returns:** on the sale's page, **Record a return** (or **Cancel the sale** before it ships) with a reason and the shelf
-  it goes back to. The item is in stock again; the sale is kept, marked Returned.
+- **Sales page** (sidebar, Inventory group; Admin and Sales) holds everything, in three panels:
+  - **Record a sale:** pick the item (type its CC- code, model or serial; only items for sale are offered), customer,
+    price, sale date, invoice # (can be added later), customer PO, rep, ship to (blank = the customer's shipping address),
+    and **Ship it** or **Customer picks it up**. The item becomes Sold and the sale gets a code (SL-00001).
+  - **Reserve or mark Not for sale:** pick the item, then the customer (and rep, hold-until date) or the reason.
+  - **Record a return:** pick the sold item (only items in a sale that isn't returned are offered), the reason and the
+    shelf it goes back to. An unshipped sale is cancelled the same way. The item is in stock again; the sale is kept, marked Returned.
+  - Below: the sales list (**My sales** or **Everyone**; Sales see their own by default), and every Reserved / Not for sale
+    item with a **Clear** button.
+- The item's page only shows a read-only **Sale** line (sold as / reserved for / Not for sale) once there is one.
+- Prices and invoice numbers are only shown to Admin and Sales.
+- **Shipping → Outbound:** stock orders and customer repairs ready to ship each have a quick **Shipped** form (carrier +
+  tracking). For a repair it posts the ticket update and moves the ticket to Shipped. Stock orders also have the
+  **Packing slip** (never shows a price). Pick-up sales skip this step. One **Recently shipped** list covers both.
 - Every step shows in the item's Product history.
 
 ## Expected arrivals (since v1.35)

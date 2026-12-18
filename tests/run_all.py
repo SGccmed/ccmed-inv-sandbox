@@ -50,6 +50,7 @@ SUITES = [
     ('test134.py', 'v1.34 Customer Repairs and Core Repairs split again; Customize stage boxes and columns per person', []),
     ('test135.py', 'v1.35 reason required to reopen a repair ticket; expected arrivals (Shipping → Inbound) and receiving them', []),
     ('test136.py', 'v1.36 selling stock: Reserved / Not for sale, sales, prices private, Shipping → Outbound, packing slip, returns', []),
+    ('test137.py', 'v1.37 Sales page modules (sell, hold, return), My sales, quick Shipped for repairs, one Recently shipped list', []),
     ('test124.py', 'v1.24 crash test: error page, unknown stages, Needs review rules, every page and form with junk', []),
 ]
 
