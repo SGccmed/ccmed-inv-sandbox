@@ -508,7 +508,20 @@ def register_sales_routes(app, conn, base_dir):
         log(c, f"{s['code']} {status.lower()}" + (f' · {carrier}' if status == 'Shipped' else '') + (f' {tracking}' if tracking else ''),
             s['unit_id'], sid)
         c.commit()
+        rep = c.execute('SELECT email, active FROM users WHERE username=?', (s['rep'],)).fetchone() if s['rep'] else None
+        unit_row = c.execute('SELECT inventory_code, product_raw, serial FROM units WHERE id=?', (s['unit_id'],)).fetchone()
         c.close()
+        if rep and rep['email'] and rep['active'] and status == 'Shipped':
+            # v1.38: tell the sales rep their sale is on its way (staff only; the customer is never emailed)
+            import mail
+            from markupsafe import escape
+            item = ' '.join(x for x in [unit_row['inventory_code'], unit_row['product_raw']] if x) if unit_row else ''
+            body = (f"<p>Your sale <b>{escape(s['code'])}</b> to <b>{escape(s['customer'] or '')}</b> shipped.</p>"
+                    f"<p>{escape(item)}{' · S/N ' + escape(unit_row['serial']) if unit_row and unit_row['serial'] else ''}<br>"
+                    f"{escape(carrier)}{' · tracking ' + escape(tracking) if tracking else ''}</p>")
+            mail.send_later(conn, [rep['email']], f"Shipped: {s['code']} to {s['customer'] or ''}",
+                            mail.wrap('Your sale shipped', body, request.host_url.rstrip('/') + f'/sales/{sid}', 'Open the sale'),
+                            'sale shipped', actor())
         flash(f"{s['code']} marked {status.lower()}.")
         return redirect(back)
 

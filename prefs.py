@@ -20,7 +20,7 @@ PAGES = {
     'repairs': {'label': 'Customer repairs', 'back': '/repairs',
                 'columns': [('rma', 'RMA'), ('client', 'Customer'), ('rep', 'Sales rep'), ('equipment', 'Equipment'), ('serial', 'Serial'),
                             ('stage', 'Stage'), ('team', 'Whose turn'), ('assigned', 'Assigned'), ('received', 'Received'),
-                            ('in_stage', 'In stage'), ('total', 'Total days')]},
+                            ('in_stage', 'In stage'), ('total', 'Total days'), ('loaner', 'Loaner')]},   # v1.38: Loaner
     'cores': {'label': 'Core repairs', 'back': '/repairs?type=core',
               'columns': [('product', 'Product'), ('serial', 'Serial'), ('location', 'Location'), ('status', 'Status'),
                           ('in_status', 'In status'), ('last', 'Last update'), ('hours', 'Hours'), ('cost', 'Total cost')]},

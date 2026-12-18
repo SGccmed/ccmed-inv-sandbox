@@ -105,6 +105,13 @@ def register_home_routes(app, conn, base_dir):
             n = c.execute("SELECT COUNT(*) FROM core_items WHERE stage='Ready for Stock'").fetchone()[0]
             tiles.append({'label': 'Cores ready to convert', 'count': n, 'hint': 'Ready for Stock',
                           'url': '/cores?stage=Ready%20for%20Stock', 'tone': 'green' if n else ''})
+        if can('shipping_view'):
+            # v1.38: expected arrivals past their date
+            import inbound
+            n = inbound.overdue_count(c)
+            if n:
+                tiles.append({'label': 'Arrivals overdue', 'count': n, 'hint': 'Expected date has passed',
+                              'url': '/shipping?tab=inbound', 'tone': 'red'})
         if can('mail_admin'):
             # v1.29: the Microsoft client secret runs out (at most 24 months); warn Admins 30 days ahead.
             import mail

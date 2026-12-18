@@ -700,6 +700,7 @@
                       <th data-col="received">{{ sort_header('received', 'Received', 'in_stage') }}</th>
                       <th data-col="in_stage">{{ sort_header('in_stage', 'In stage', 'in_stage') }}</th>
                       <th data-col="total">{{ sort_header('total', 'Total', 'in_stage') }}</th>
+                      <th data-col="loaner">Loaner</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -731,10 +732,11 @@
                           {% endif %}
                         </td>
                         <td data-col="total">{{r.total_days}} d</td>
+                        <td data-col="loaner">{% if r.loaner %}<a href="/loaners/{{ r.loaner_id }}" {% if r.loaner_state == 'late' %}style="color:#a23b3b;font-weight:700" title="The repair shipped back; the loaner is still out"{% endif %}>{{ r.loaner }}</a>{% if r.loaner_state == 'late' %} <span class="pill red">get it back</span>{% elif r.loaner_state == 'to ship' %} <span class="muted">to ship</span>{% endif %}{% elif r.loaner_state == 'requested' %}<span class="pill yellow">needed</span>{% endif %}</td>
                       </tr>
                     {% else %}
                       <tr>
-                        <td colspan="12">Nothing in this queue.</td>
+                        <td colspan="13">Nothing in this queue.</td>
                       </tr>
                     {% endfor %}
                   </tbody>
@@ -804,6 +806,10 @@
                   <div class="field">
                     <label>Date received *</label>
                     <input name="received_date" type="date" value="{{fv.received_date or today}}" required>
+                  </div>
+                  <div class="field">
+                    <label style="font-weight:400"><input type="checkbox" name="loaner" value="1" style="width:auto" {% if fv.loaner %}checked{% endif %}> <b>Customer needs a loaner</b></label>
+                    <div class="hint">Pick the stock item on the ticket afterwards (Loaner box); it goes out through Shipping.</div>
                   </div>
                   <div class="field">
                     <label>Assigned tech</label>
@@ -980,6 +986,8 @@
               <a href="/repairs/{{r.id}}" class="on">Ticket</a>
               <a href="/repairs/{{r.id}}/report">Eval report<span>{{ report.label }}</span></a>
             </div>
+
+            {{ ticket_loaner_box(r) }}
 
             <div class="grid">
               <div class="card">

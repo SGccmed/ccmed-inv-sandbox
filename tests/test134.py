@@ -39,7 +39,7 @@ html = page(sales, '/repairs')
 check('<summary>Customize</summary>' in html and 'name="col" value="rep" checked' in html and 'name="stage" value="In Repair" checked' in html,
       'Customize box, everything ticked at first')
 check('data-col="rep"' in html and 'table.qtable [data-col="rep"]' not in html, 'all columns showing')
-cols = ['rma', 'client', 'equipment', 'serial', 'stage', 'assigned', 'received', 'in_stage', 'total']        # rep and team left out
+cols = ['rma', 'client', 'equipment', 'serial', 'stage', 'assigned', 'received', 'in_stage', 'total', 'loaner']        # rep and team left out (v1.38: + Loaner)
 stages = re.findall(r'name="all_stage" value="([^"]+)"', html)
 keep = [s for s in stages if s not in ('Received', 'Waiting on Parts')]
 r = sales.post('/prefs/repairs', data={'col': cols, 'stage': keep, 'all_stage': stages, 'back': '/repairs?queue=open'}, headers=H)

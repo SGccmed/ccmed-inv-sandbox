@@ -79,10 +79,16 @@ def open_arrivals(c):
     return [view(r) for r in rows]
 
 
+def overdue_count(c):
+    """v1.38: open arrivals whose expected date has passed (Home tile, red on the Inbound tab)."""
+    return c.execute("""SELECT COUNT(*) FROM arrivals WHERE status IN ('Expected','Part received')
+                         AND expected_date IS NOT NULL AND expected_date < ?""", (date.today().isoformat(),)).fetchone()[0]
+
+
 def coming_back(c):
     """Things already tracked on their own pages that are on their way back (shown on the Inbound tab)."""
     out = {}
-    out['loans'] = c.execute("""SELECT id, code, customer, model, serial, due_date FROM loaners WHERE status='Open'
+    out['loans'] = c.execute("""SELECT id, code, customer, model, serial, due_date FROM loaners WHERE status='Open' AND COALESCE(ship_status,'')<>'To ship'
                                 ORDER BY COALESCE(due_date, '9999'), id""").fetchall()
     out['owed'] = c.execute("""SELECT id, code, customer, model, serial, due_date FROM owed_cores WHERE status='Open'
                                ORDER BY COALESCE(due_date, '9999'), id""").fetchall()

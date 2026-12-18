@@ -224,6 +224,7 @@ NEW_COLUMNS = [
     ('partner', 'TEXT'),            # v1.27: the repair partner (vendor) the unit went to, and our PO to them
     ('partner_po', 'TEXT'),
     ('import_key', 'TEXT'),         # v1.27: which old-sheet row the ticket came from (re-imports match on it)
+    ('loaner_requested', 'INTEGER NOT NULL DEFAULT 0'),   # v1.38: "Customer needs a loaner" (loaners.py: the ticket's Loaner box)
 ]
 # v1.09: a work-log entry can be a "ticket update" with the day worked, start/end time and costs.
 LOG_COLUMNS = [('work_date', 'TEXT'), ('work_start', 'TEXT'), ('work_end', 'TEXT'), ('hours', 'REAL'),
@@ -518,6 +519,13 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
                + ' ORDER BY r.stage_started_at ASC, r.id DESC')
         names = user_names(c)
         rows = [ticket_view(r, names) for r in c.execute(sql, args)]
+        import loaners as loaners_mod       # v1.38: the Loaner column (red = repair shipped back, loaner still out)
+        out = loaners_mod.ticket_loans(c)
+        for d in rows:
+            l = out.get(d['id'])
+            d['loaner'] = l['code'] if l else ''
+            d['loaner_id'] = l['id'] if l else None
+            d['loaner_state'] = ('late' if d['shipped_at'] else 'to ship' if l['ship_status'] == 'To ship' else 'out') if l else ('requested' if d['loaner_requested'] else '')
         # Sorting: click a column header. Default is longest in its stage first.
         sort = request.args.get('sort', 'in_stage')
         key = QUEUE_SORT.get(sort, QUEUE_SORT['in_stage'])
@@ -670,6 +678,9 @@ def register_repair_routes(app, conn, base_dir, inventory_code_maker):
             rid = create_ticket(c, client=client, rma=f.get('rma', ''), received=received,
                                 fields=fields,
                                 assigned_to=assigned, note='Ticket created')
+            if f.get('loaner'):          # v1.38
+                c.execute('UPDATE customer_repairs SET loaner_requested=1 WHERE id=?', (rid,))
+                log(c, rid, 'note', 'Customer needs a loaner')
             c.commit()
         except sqlite3.IntegrityError:
             c.rollback()

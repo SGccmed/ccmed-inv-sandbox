@@ -2,7 +2,7 @@
 
 Internal web app for tracking CC Medical's ultrasound equipment: stock, cores, customer repairs, customers and the product catalog. Built with Python (Flask) and one SQLite database file.
 
-**Status: sandbox.** This repo (`SGccmed/ccmed-inv-sandbox`, forked from `bvcarli2/ccmedical-inventory`) runs on Render's free plan with fake demo data. Real data waits until we move to a paid plan (see the last section).
+**Status: sandbox.** This repo (`ccmedicalhs/ccmed-inv-sandbox`, forked from `bvcarli2/ccmedical-inventory`) runs on Render's free plan with fake demo data. Real data waits until we move to a paid plan (see the last section).
 
 ## What's in the app
 
@@ -55,6 +55,7 @@ Every page needs a staff login. Serial numbers are **not** unique keys: a matchi
 | `importer.py`, `imports.html` | Admin → **Import data** (v1.27; guided v1.28): the old Excel sheets step by step (nothing saved until the last step), database restore, the import log |
 | `loaners.py`, `loaners.html` | **Loaners** (v1.27): loan records, the Loaners list, Loan out and Return |
 | `inbound.py`, `inbound.html` | **Expected arrivals** (v1.35): Shipping → Inbound, receiving through + New Inventory |
+| `loaners.py` (v1.38 part) | Loaner box on repair tickets, loaners through Shipping → Outbound (`register_ticket_loaners`) |
 | `sales.py`, `sales.html` | **Selling stock** (v1.36): Reserved / Not for sale, sales (SL-), Sales page, stock orders in Shipping → Outbound, packing slips, returns |
 | `prefs.py`, `prefs.html` | **Customize** on the repair lists (v1.34): each person's stage boxes and columns, saved on their account |
 | `signin.py` | **Sign-in security** (v1.33): two-step sign-in for Admins and SuperAdmins (code by email), password reset by email, Admin password reset with a typed confirmation phrase |
@@ -132,6 +133,25 @@ Three trackers that replace the old owed-cores and returns sheets, in the sideba
 - Two-step sign-in is on whenever email is set up (Admin → Email); the Users page says whether it's on. In an emergency (email broken and nobody can sign in), set `CCM_TWO_STEP=off` in Render → Environment; remove it again afterwards.
 - **Forgot your password?** on the sign-in page: type your username or work email and the app emails a link to choose a new password (works once, for 30 minutes; at most 3 an hour). It needs email set up and an email on the account; otherwise ask an Admin.
 - **Admin reset** (Users page → **Reset password**): type the three random words shown to confirm; the app makes a temporary password of random words and shows it once. Give it to the person; they must choose their own password when they next sign in. Admins reset Sales, Shipping and Technician accounts; SuperAdmins reset anyone; nobody resets their own here (use Change password).
+
+## Loaners on repair tickets (since v1.38)
+
+- **+ New Repair Ticket** has a **Customer needs a loaner** tick. The ticket's **Loaner** box shows it (yellow while none is picked)
+  and has the same switch, so it can be set or cleared later.
+- **Loan out a stock item** in the Loaner box (Admin, Sales, Shipping): pick a CC- item in stock (items marked *Not for sale*,
+  e.g. kept as loaners, are listed first; reserved items and items in repair aren't offered), optional due date and notes.
+  It becomes a loan record (LN-) for the ticket's customer, linked to the ticket, and the item is On loan.
+- The loaner waits in **Shipping → Outbound → Loaners to ship** (with its shelf) until Shipping enters the carrier and tracking
+  and clicks **Shipped**; the loan and the ticket's work log both get the line.
+- When the repaired unit has shipped back and the loaner is still out, the ticket's Loaner box turns red ("get the loaner back")
+  and the **Loaner** column on Customer Repairs shows **get it back** (the column can be hidden with Customize). Mark the loaner
+  returned on its LN- page as before.
+
+## Also in v1.38
+
+- The sales rep gets an email when their sale ships (staff only).
+- Receiving a stock item for a product with an open stock request ticks off the oldest request (the requester gets the usual email).
+- Expected arrivals past their date are red on Shipping → Inbound, with an **Arrivals overdue** tile on Home.
 
 ## Selling stock (since v1.36; Sales page since v1.37)
 

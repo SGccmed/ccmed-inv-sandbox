@@ -223,6 +223,13 @@ def inventory_new():
      fields={'manufacturer':row['manufacturer'],'model':row['product'],'serial':row['serial'],'location':row['location'],'notes':row['notes']},
      assigned_to=row['technician'],note='Received through New Inventory')
   link_units(c)      # tie new stock items to their catalog product (see product_database.py)
+  # v1.38: a stock item received for a product that has open stock requests ticks off the oldest one (the requester is emailed)
+  auto_closed=[]
+  for u in c.execute("SELECT id,inventory_code,product_id FROM units WHERE inventory_code IN (%s) AND product_id IS NOT NULL"%','.join('?'*len(codes)),codes).fetchall() if codes else []:
+   sr=c.execute("SELECT sr.id,p.display_name FROM stock_requests sr JOIN products p ON p.id=sr.product_id WHERE sr.product_id=? AND sr.status='Open' ORDER BY sr.id LIMIT 1",(u['product_id'],)).fetchone()
+   if sr:
+    c.execute("UPDATE stock_requests SET status='Closed',closed_by=?,closed_at=? WHERE id=?",(g.user['username'],now_iso(),sr['id']))
+    auto_closed.append((sr['id'],sr['display_name'],u['inventory_code']))
   if arrival is not None and arrival['status'] in inbound.OPEN:   # v1.35: tick the units off the expected arrival
    done=inbound.mark_received(c,arrival['id'],[(int(r['arrival_line']),code) for r,code in zip(rows,codes) if r.get('arrival_line','').isdigit()])
    if done:flash(f"{arrival['code']}: {done.lower()}")
@@ -232,6 +239,9 @@ def inventory_new():
   if 'rma' in str(e).lower():return back(None,'An RMA number on this form is already used on another ticket.')
   return back(None,'Receiving not saved: '+str(e))
  c.close();flash('Saved '+str(len(codes))+' items: '+', '.join(codes))
+ for rid_,name,code_ in auto_closed:  # v1.38
+  flash(f'Stock request for {name} ticked off: {code_} was received.')
+  mail.stock_request_closed(conn,rid_,request.host_url,g.user['username'])
  for a in alerts:flash('⚠ Serial number alert: '+a)
  return redirect(url_for('inventory_new'))
 
@@ -397,7 +407,7 @@ def sidebar_helpers():
    n['cores']=c.execute("SELECT COUNT(*) FROM core_items WHERE stage NOT IN ('Converted to Stock','Returned to Stock','Archived','Voided')").fetchone()[0]
    n['ship']=c.execute("SELECT COUNT(*) FROM customer_repairs WHERE stage='Ready to Ship'").fetchone()[0]
    n['to_ship']=sales.to_ship_count(c)  # v1.36: stock sold, waiting to ship
-   n['ship']+=n['to_ship']
+   n['ship']+=n['to_ship']+loaners.to_ship_count(c)  # v1.38: loaners waiting to ship too
    n['loans']=c.execute("SELECT COUNT(*) FROM loaners WHERE status='Open'").fetchone()[0]  # v1.27: open loan records
    n.update(owed.counts(c))  # v1.31: open owed cores (and how many past due), open vendor records
    return n
@@ -424,6 +434,7 @@ import reports  # eval reports on customer repair tickets (reports.py, v1.23)
 reports.register_report_routes(app,conn,BASE)
 costs.register_cost_routes(app,conn)
 loaners.register_loaner_routes(app,conn,BASE)  # v1.27
+loaners.register_ticket_loaners(app,conn)  # v1.38: Loaner box on repair tickets, loaners through Shipping → Outbound
 importer.register_import_routes(app,conn,BASE,DB,new_inventory_code)  # v1.27
 import mail  # v1.29: email through Microsoft 365 (mail.py), Admin → Email
 mail.register_mail_routes(app,conn)

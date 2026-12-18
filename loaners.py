@@ -44,6 +44,7 @@ def now_iso():
 
 def ensure_loaner_schema(c):
     c.executescript(SCHEMA)
+    ensure_ticket_columns(c)   # v1.38
 
 
 def clean(x, n=200):
@@ -280,3 +281,227 @@ def register_loaner_routes(app, conn, base_dir):
         c.commit(); c.close()
         flash(f'Loaned out as {code}')
         return redirect(url_for('loaner_detail', lid=lid))
+
+
+# ---- v1.38: loaners on customer repair tickets ------------------------------------------------------------
+TICKET_COLUMNS = [('repair_id', 'INTEGER'), ('ship_status', 'TEXT'), ('carrier', 'TEXT'), ('tracking', 'TEXT'),
+                  ('shipped_at', 'TEXT'), ('shipped_by', 'TEXT')]
+LOANABLE_SQL = """SELECT u.* FROM units u LEFT JOIN stock_marks m ON m.unit_id=u.id
+    WHERE u.status='Active' AND u.voided_at IS NULL AND COALESCE(m.kind,'')<>'reserved'
+    AND NOT EXISTS (SELECT 1 FROM core_items k WHERE k.source_unit_id=u.id
+                    AND k.stage NOT IN ('Converted to Stock','Returned to Stock','Archived','Voided'))
+    ORDER BY CASE WHEN m.kind='nfs' THEN 0 ELSE 1 END, u.inventory_code, u.id"""
+
+
+def ensure_ticket_columns(c):
+    have = {r[1] for r in c.execute('PRAGMA table_info(loaners)')}
+    for name, typ in TICKET_COLUMNS:
+        if name not in have:
+            c.execute(f'ALTER TABLE loaners ADD COLUMN {name} {typ}')
+    c.execute('CREATE INDEX IF NOT EXISTS idx_loaners_repair ON loaners(repair_id)')
+
+
+def unit_label(u):
+    return ' · '.join(x for x in [u['inventory_code'] or f"#{u['id']}", u['product_raw'] or '', f"S/N {u['serial']}" if u['serial'] else ''] if x)
+
+
+def ticket_loans(c):
+    """Open loans that belong to a repair ticket, by ticket id: {repair_id: row} (the newest one if several)."""
+    out = {}
+    for r in c.execute("SELECT * FROM loaners WHERE repair_id IS NOT NULL AND status='Open' ORDER BY id"):
+        out[r['repair_id']] = r
+    return out
+
+
+def to_ship(c):
+    """Loaners waiting in Shipping → Outbound, with the item's shelf and the ticket they go with."""
+    return c.execute("""SELECT l.*, u.inventory_code, u.product_raw, COALESCE(u.physical_location, u.location_raw) shelf,
+                               r.inventory_code ticket_code, r.rma
+                        FROM loaners l LEFT JOIN units u ON u.id=l.unit_id LEFT JOIN customer_repairs r ON r.id=l.repair_id
+                        WHERE l.status='Open' AND l.ship_status='To ship' ORDER BY l.id""").fetchall()
+
+
+def recently_shipped(c, days=14):
+    return c.execute("""SELECT l.*, u.inventory_code FROM loaners l LEFT JOIN units u ON u.id=l.unit_id
+                        WHERE l.ship_status='Shipped' AND l.shipped_at >= datetime('now', ?) ORDER BY l.shipped_at DESC""",
+                     (f'-{int(days)} days',)).fetchall()
+
+
+def to_ship_count(c):
+    return c.execute("SELECT COUNT(*) FROM loaners WHERE status='Open' AND ship_status='To ship'").fetchone()[0]
+
+
+TICKET_BOX = """
+<div class="card" id="loaner" style="margin:12px 0;{% if late %}border-left:4px solid #a23b3b{% elif r.loaner_requested and not loan %}border-left:4px solid #d9a400{% endif %}">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <strong>Loaner</strong>
+    {% if can('loaner_manage') and not loan %}
+      <form method="post" action="/repairs/{{ r.id }}/loaner-request" style="margin:0">
+        <button class="secondary" style="margin:0">{{ 'No loaner needed' if r.loaner_requested else 'Customer needs a loaner' }}</button>
+      </form>
+    {% endif %}
+  </div>
+  {% if loan %}
+    <p style="margin:6px 0 0"><a href="/loaners/{{ loan.id }}"><b>{{ loan.code }}</b></a> ·
+      {% if loan.unit_id %}<a href="/unit/{{ loan.unit_id }}">{{ loan.model or 'stock item' }}</a>{% else %}{{ loan.model or '' }}{% endif %}{% if loan.serial %} · S/N {{ loan.serial }}{% endif %} ·
+      {% if loan.ship_status == 'To ship' %}<b>waiting in Shipping → Outbound</b>
+      {% else %}out since {{ loan.out_date|day if loan.out_date else '—' }}{% if loan.carrier %} ({{ loan.carrier }}{% if loan.tracking %} {{ loan.tracking }}{% endif %}){% endif %}{% if loan.due_date %} · due {{ loan.due_date|day }}{% endif %}{% endif %}</p>
+    {% if late %}<p style="margin:6px 0 0;color:#a23b3b"><b>The repair shipped back {{ r.shipped_at|day }}: get the loaner back.</b>
+      {% if can('loaner_manage') %}Mark it returned on <a href="/loaners/{{ loan.id }}">{{ loan.code }}</a>.{% endif %}</p>{% endif %}
+  {% elif r.loaner_requested %}
+    <p style="margin:6px 0 0"><b style="color:#7a5200">The customer needs a loaner.</b> None picked yet.</p>
+  {% else %}
+    <p class="muted" style="margin:6px 0 0">No loaner on this repair.</p>
+  {% endif %}
+  {% if can('loaner_manage') and not loan and r.stage != 'Closed' %}
+    <details {% if r.loaner_requested %}open{% endif %} style="margin-top:8px">
+      <summary style="cursor:pointer;font-weight:600">Loan out a stock item</summary>
+      <datalist id="dl-loanable">{% for u in pool %}<option value="{{ u.label }}" data-name="{{ u.note }}"></option>{% endfor %}</datalist>
+      <form method="post" action="/repairs/{{ r.id }}/loaner" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;margin-top:8px">
+        <input name="item" data-combo="dl-loanable" data-strict required autocomplete="off" placeholder="CC- code, model or serial" style="grid-column:1/-1">
+        <input type="date" name="due_date" title="Due back (optional)">
+        <input name="notes" maxlength="2000" placeholder="Notes (optional)">
+        <button style="justify-self:start">Loan out</button>
+      </form>
+      <p class="muted" style="margin:6px 0 0">Items marked Not for sale (loaners) are listed first. The loan goes to {{ r.customer }} and waits in
+        Shipping → Outbound until it's shipped.</p>
+    </details>
+  {% endif %}
+  {% if past %}<p class="muted" style="margin:6px 0 0">Earlier loaners: {% for l in past %}<a href="/loaners/{{ l.id }}">{{ l.code }}</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+</div>
+"""
+
+
+def register_ticket_loaners(app, conn):
+    from flask import render_template_string
+    from markupsafe import Markup
+    from repairs import CARRIERS, NO_TRACKING, log as repair_log
+
+    def pool(c):
+        return [dict(id=u['id'], label=unit_label(u), note='')
+                for u in c.execute(LOANABLE_SQL)]
+
+    def ticket_loaner_box(r):
+        if r is None or not can('restricted_stock'):
+            return ''
+        c = conn()
+        try:
+            loans = c.execute('SELECT * FROM loaners WHERE repair_id=? ORDER BY id DESC', (r['id'],)).fetchall()
+            loan = next((l for l in loans if l['status'] == 'Open'), None)
+            past = [l for l in loans if l['status'] != 'Open']
+            p = pool(c) if can('loaner_manage') and not loan and r['stage'] != 'Closed' else []
+        finally:
+            c.close()
+        if not (loan or past or r['loaner_requested'] or can('loaner_manage')):
+            return ''
+        late = bool(loan and r['shipped_at'])
+        return Markup(render_template_string(TICKET_BOX, r=r, loan=loan, past=past, pool=p, late=late, can=can))
+
+    app.jinja_env.globals['ticket_loaner_box'] = ticket_loaner_box
+
+    def ticket(c, rid):
+        r = c.execute('SELECT * FROM customer_repairs WHERE id=?', (rid,)).fetchone()
+        if r is None:
+            c.close()
+            abort(404)
+        return r
+
+    @app.post('/repairs/<int:rid>/loaner-request')
+    def ticket_loaner_request(rid):
+        c = conn()
+        r = ticket(c, rid)
+        new = 0 if r['loaner_requested'] else 1
+        c.execute('UPDATE customer_repairs SET loaner_requested=? WHERE id=?', (new, rid))
+        repair_log(c, rid, 'note', 'Customer needs a loaner' if new else 'No loaner needed')
+        c.commit()
+        c.close()
+        flash('Marked: customer needs a loaner.' if new else 'Marked: no loaner needed.')
+        return redirect(url_for('repair_detail', rid=rid) + '#loaner')
+
+    @app.post('/repairs/<int:rid>/loaner')
+    def ticket_loan_out(rid):
+        c = conn()
+        r = ticket(c, rid)
+        back = redirect(url_for('repair_detail', rid=rid) + '#loaner')
+        f = request.form
+        text = ' '.join(str(f.get('item') or '').split())
+        rows = {u['id']: u for u in c.execute(LOANABLE_SQL)}
+        hit = next((u for u in rows.values() if unit_label(u).lower() == text.lower()), None)
+        if hit is None and text:
+            first = text.split(' · ')[0].strip()
+            by_code = c.execute('SELECT id FROM units WHERE UPPER(inventory_code)=UPPER(?)', (first,)).fetchone()
+            if by_code:
+                hit = rows.get(by_code['id'])
+            else:
+                ids = [x['id'] for x in c.execute('SELECT id FROM units WHERE UPPER(serial)=UPPER(?)', (first.replace('S/N ', ''),)) if x['id'] in rows]
+                hit = rows.get(ids[0]) if len(ids) == 1 else None
+        msg = None
+        if r['stage'] == 'Closed':
+            msg = 'This ticket is closed.'
+        elif c.execute("SELECT 1 FROM loaners WHERE repair_id=? AND status='Open'", (rid,)).fetchone():
+            msg = 'This repair already has a loaner out.'
+        elif hit is None:
+            msg = 'Pick the item from the list (in stock, not reserved, not in repair).'
+        client = c.execute('SELECT * FROM clients WHERE id=?', (r['client_id'],)).fetchone() if r['client_id'] else None
+        if not msg and client is None:
+            msg = 'The ticket has no customer from the list; set it first.'
+        try:
+            due = plain_date(f.get('due_date'))
+        except ValueError:
+            msg = msg or 'Enter the due date as a day.'
+        if msg:
+            c.close()
+            flash(msg)
+            return back
+        code_r = r['inventory_code'] or r['rma']
+        lid = create_loan(c, unit=hit, client=client, rep=client['account_owner'] or '', estimate=r['rma'] or '',
+                          out_date=date.today().isoformat(), due_date=due, notes=clean(f.get('notes'), 2000), actor=g.user['username'])
+        c.execute("UPDATE loaners SET repair_id=?, ship_status='To ship' WHERE id=?", (rid, lid))
+        code = c.execute('SELECT code FROM loaners WHERE id=?', (lid,)).fetchone()[0]
+        # The item stays on its shelf (Shipping picks it from there) but is On loan, so it can't be sold or lent twice.
+        c.execute("UPDATE units SET status='On loan' WHERE id=?", (hit['id'],))
+        log(c, lid, f"Loaned out for repair {code_r}, waiting in Shipping → Outbound" + (f', due {due}' if due else ''))
+        repair_log(c, rid, 'note', f"Loaner {code} ({hit['inventory_code'] or hit['product_raw']}) going out: waiting in Shipping → Outbound")
+        c.commit()
+        c.close()
+        flash(f'Loaner {code} added. It waits in Shipping → Outbound until it ships.')
+        return back
+
+    @app.post('/loaners/<int:lid>/ship')
+    def loaner_ship(lid):
+        c = conn()
+        l = c.execute('SELECT * FROM loaners WHERE id=?', (lid,)).fetchone()
+        if l is None:
+            c.close()
+            abort(404)
+        back = request.form.get('back', '')
+        back = back if back.startswith('/shipping') else url_for('loaner_detail', lid=lid)
+        carrier, tracking = request.form.get('carrier', ''), clean(request.form.get('tracking'), 80)
+        if l['status'] != 'Open' or l['ship_status'] != 'To ship':
+            msg = f"{l['code']} isn't waiting to ship."
+        elif carrier not in CARRIERS:
+            msg = 'Pick the carrier.'
+        elif not tracking and carrier not in NO_TRACKING:
+            msg = 'Enter the tracking number.'
+        else:
+            msg = None
+        if msg:
+            c.close()
+            flash(msg)
+            return redirect(back)
+        now = now_iso()
+        u = c.execute('SELECT * FROM units WHERE id=?', (l['unit_id'],)).fetchone() if l['unit_id'] else None
+        c.execute("UPDATE loaners SET ship_status='Shipped', carrier=?, tracking=?, shipped_at=?, shipped_by=?, out_date=?, updated_at=? WHERE id=?",
+                  (carrier, tracking or None, now, g.user['username'], date.today().isoformat(), now, lid))
+        if u is not None:
+            c.execute('INSERT INTO movements(unit_id,old_location,new_location,note,actor) VALUES (?,?,?,?,?)',
+                      (u['id'], u['physical_location'], 'Loan', f"Loaned to {l['customer']} ({l['code']})", g.user['username']))
+            c.execute("UPDATE units SET physical_location='Loan' WHERE id=?", (u['id'],))
+        line = f"Shipped by {carrier}" + (f', tracking {tracking}' if tracking else '')
+        log(c, lid, line)
+        if l['repair_id']:
+            repair_log(c, l['repair_id'], 'note', f"Loaner {l['code']} {line[0].lower() + line[1:]}")
+        c.commit()
+        c.close()
+        flash(f"{l['code']} marked shipped.")
+        return redirect(back)
