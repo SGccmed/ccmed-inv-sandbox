@@ -31,7 +31,11 @@ S1, S2 = TK.USERS['sales'], TK.USERS['sales2']
 shelf = choices.PLACES[0]
 unit = lambda uid: q1('SELECT * FROM units WHERE id=?', uid)
 item = lambda uid: unit(uid)['inventory_code'] or f'#{uid}'
-def datalist(html, name): return html.split(f'id="{name}"')[1].split('</datalist>')[0]
+def datalist(html, name):
+    if name in ('dl-forsale', 'dl-markable'):          # v1.39: Manufacturer → Model → item pickers carry their list as JSON
+        key = 'sell' if name == 'dl-forsale' else 'mark'
+        return html.split(f'id="pool-{key}"')[1].split('</script>')[0]
+    return html.split(f'id="{name}"')[1].split('</datalist>')[0]
 free = [r[0] for r in db.execute("""SELECT id FROM units u WHERE status='Active' AND voided_at IS NULL AND serial IS NOT NULL AND inventory_code IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM core_items k WHERE k.source_unit_id=u.id AND k.stage NOT IN ('Converted to Stock','Returned to Stock','Archived','Voided'))
         AND NOT EXISTS (SELECT 1 FROM stock_marks m WHERE m.unit_id=u.id)

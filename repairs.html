@@ -720,7 +720,7 @@
                         <td data-col="serial">{% if r.serial %}<span data-copy>{{r.serial}}</span>{% endif %}</td>
                         <td data-col="stage"><span class="pill">{{r.stage}}</span>{% if r.warranty %} <span class="pill">Warranty</span>{% endif %}{% if r.report_status %} <span class="pill" title="Eval report">Report {{ r.report_status|lower }}</span>{% endif %}</td>
                         <td data-col="team">{{r.turn}}</td>
-                        <td data-col="assigned">{{r.assigned_name or '—'}}</td>
+                        <td data-col="assigned">{% if r.assigned_name %}{{ r.assigned_name }}{% elif r.stage != 'Closed' %}<span class="pill yellow" title="Nobody is assigned to this ticket">Unassigned</span>{% else %}—{% endif %}</td>
                         <td data-col="received">{{r.received_date|day}}</td>
                         <td data-col="in_stage">
                           {% if r.age=='closed' %}
@@ -987,6 +987,13 @@
               <a href="/repairs/{{r.id}}/report">Eval report<span>{{ report.label }}</span></a>
             </div>
 
+            {% if not r.assigned_to and r.stage != 'Closed' %}
+              <div class="msg" style="border-left:4px solid #d9a400;background:#fff8e1;margin:12px 0">
+                <b>This ticket isn't assigned to anyone.</b>
+                {% if can('repair_assign') %}Pick a technician under <a href="#assign">Assigned to</a>.{% else %}Ask an Admin to assign it.{% endif %}
+                Adding a comment doesn't assign it.
+              </div>
+            {% endif %}
             {{ ticket_loaner_box(r) }}
 
             <div class="grid">
@@ -1240,7 +1247,7 @@
                       </div>
                       <div class="field">
                         <label>Assigned tech</label>
-                        <select name="assigned_to" {% if not can('repair_assign') %}disabled{% endif %}>
+                        <select name="assigned_to" id="assign" {% if not can('repair_assign') %}disabled{% endif %}>
                           <option value="">Not assigned</option>
                           {% for t in techs %}
                             <option value="{{t.username}}" {% if t.username==r.assigned_to %}selected{% endif %}>{{t.name}}</option>

@@ -52,6 +52,7 @@ SUITES = [
     ('test136.py', 'v1.36 selling stock: Reserved / Not for sale, sales, prices private, Shipping → Outbound, packing slip, returns', []),
     ('test137.py', 'v1.37 Sales page modules (sell, hold, return), My sales, quick Shipped for repairs, one Recently shipped list', []),
     ('test138.py', 'v1.38 loaners on repair tickets (request, loan out, Outbound, late warning, Loaner column), rep email on ship, requests closed on receiving, overdue arrivals', []),
+    ('test139.py', 'v1.39 RMA-MMDDYY-NNN, Unassigned flag, Open box, Sales Manufacturer → Model → item, Outbound layout and packing slips', []),
     ('test124.py', 'v1.24 crash test: error page, unknown stages, Needs review rules, every page and form with junk', []),
 ]
 

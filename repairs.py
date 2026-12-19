@@ -301,10 +301,12 @@ def log(c, rid, kind, text='', old_stage=None, new_stage=None, when=None):
 
 
 def next_rma(c):
-    """Our own RMA numbers: RMA-10001, RMA-10002, ..."""
-    last = c.execute("""SELECT MAX(CAST(SUBSTR(rma, 5) AS INTEGER)) FROM customer_repairs
-                        WHERE rma GLOB 'RMA-[0-9][0-9][0-9][0-9][0-9]*'""").fetchone()[0]
-    return f'RMA-{max(last or 10000, 10000) + 1}'
+    """Our own RMA numbers, like the stock codes since v1.39: RMA-MMDDYY-NNN, numbered from 001 each day
+    (RMA-121826-001, RMA-121826-002, ...). Older tickets keep their RMA-10001-style numbers."""
+    day = date.today().strftime('%m%d%y')
+    last = c.execute("""SELECT MAX(CAST(SUBSTR(rma, 12) AS INTEGER)) FROM customer_repairs
+                        WHERE rma GLOB ?""", (f'RMA-{day}-[0-9][0-9][0-9]*',)).fetchone()[0]
+    return f'RMA-{day}-{(last or 0) + 1:03d}'
 
 
 def tech_list(c):

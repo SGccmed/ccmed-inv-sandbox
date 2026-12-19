@@ -315,15 +315,15 @@ def ticket_loans(c):
 
 def to_ship(c):
     """Loaners waiting in Shipping → Outbound, with the item's shelf and the ticket they go with."""
-    return c.execute("""SELECT l.*, u.inventory_code, u.product_raw, COALESCE(u.physical_location, u.location_raw) shelf,
-                               r.inventory_code ticket_code, r.rma
+    return c.execute("""SELECT l.*, u.inventory_code, u.product_raw, u.manufacturer unit_mfr, u.serial unit_serial, u.condition,
+                               COALESCE(u.physical_location, u.location_raw) shelf, r.inventory_code ticket_code, r.rma
                         FROM loaners l LEFT JOIN units u ON u.id=l.unit_id LEFT JOIN customer_repairs r ON r.id=l.repair_id
                         WHERE l.status='Open' AND l.ship_status='To ship' ORDER BY l.id""").fetchall()
 
 
 def recently_shipped(c, days=14):
-    return c.execute("""SELECT l.*, u.inventory_code FROM loaners l LEFT JOIN units u ON u.id=l.unit_id
-                        WHERE l.ship_status='Shipped' AND l.shipped_at >= datetime('now', ?) ORDER BY l.shipped_at DESC""",
+    return c.execute("""SELECT l.*, u.inventory_code, u.manufacturer unit_mfr, u.product_raw, u.serial unit_serial FROM loaners l
+                        LEFT JOIN units u ON u.id=l.unit_id WHERE l.ship_status='Shipped' AND l.shipped_at >= datetime('now', ?) ORDER BY l.shipped_at DESC""",
                      (f'-{int(days)} days',)).fetchall()
 
 

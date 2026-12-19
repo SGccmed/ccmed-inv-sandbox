@@ -401,6 +401,7 @@ ENDPOINT_PERMISSIONS = {
     ("sale_slip", "*"): "shipping_view",
     ("ticket_loan_out", "*"): "loaner_manage", ("ticket_loaner_request", "*"): "loaner_manage",   # v1.38
     ("loaner_ship", "*"): "outbound_ship",
+    ("loaner_slip", "*"): "shipping_view", ("repair_slip", "*"): "shipping_view",   # v1.39 packing slips
     # v1.32: fixing mistakes (fixes.py)
     ("unit_edit", "*"): "stock_edit", ("void_record", "*"): "record_void", ("unvoid", "*"): "record_void",
     ("delete_record", "*"): "record_delete", ("voided_page", "*"): "record_void",

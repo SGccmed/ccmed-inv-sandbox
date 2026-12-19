@@ -44,7 +44,7 @@
   </style>
 </head>
 <body>
-  <div class="tools"><button type="button" onclick="window.print()">Print</button><a href="/sales/{{ s.id }}">Back to {{ s.code }}</a></div>
+  <div class="tools"><button type="button" onclick="window.print()">Print</button><a href="{{ doc.back }}">Back to {{ s.code }}</a></div>
   <div class="sheet">
     <div class="top">
       <img src="/assets/ccmed-logo.svg" alt="CC Medical">
@@ -59,14 +59,15 @@
       </div>
       <div>
         <div class="label">Order</div>
-        <div>Sale {{ s.code }} · {{ s.sale_date|day }}</div>
+        <div>{{ doc.label }} {{ s.code }} · {{ s.sale_date|day }}</div>
+        {% if doc.note %}<div>{{ doc.note }}</div>{% endif %}
         {% if s.po %}<div>Customer PO: <b>{{ s.po }}</b></div>{% endif %}
         {% if client %}<div>Customer #: {{ client.client_code }}</div>{% endif %}
       </div>
     </div>
     <table>
       <tr><th>Qty</th><th>Item</th><th>Serial</th><th>Our code</th></tr>
-      <tr><td>1</td><td>{{ s.manufacturer or '' }} {{ s.product_raw or '' }}</td><td>{{ s.serial or '—' }}</td><td>{{ s.inventory_code or '' }}</td></tr>
+      <tr><td>1</td><td>{% if s.manufacturer and not (s.product_raw or '').lower().startswith(s.manufacturer.lower()) %}{{ s.manufacturer }} {% endif %}{{ s.product_raw or '' }}</td><td>{{ s.serial or '—' }}</td><td>{{ s.inventory_code or '' }}</td></tr>
     </table>
     <p class="foot">Please check the contents on arrival and contact us about anything missing or damaged.</p>
   </div>
@@ -106,15 +107,21 @@
   {%- macro picker(name, list_id, rows, placeholder) -%}
     <input name="{{ name }}" value="{{ form.get(name, '') }}" data-combo="{{ list_id }}" data-strict required autocomplete="off" placeholder="{{ placeholder }}">
   {%- endmacro %}
-  <datalist id="dl-forsale">{% for p in forsale %}<option value="{{ p.label }}" data-name="{{ p.note }}"></option>{% endfor %}</datalist>
-  <datalist id="dl-markable">{% for p in markable %}<option value="{{ p.label }}" data-name="{{ p.note }}"></option>{% endfor %}</datalist>
+  {#- v1.39: pick the item by Manufacturer, then Model, then the unit (condition · DOM · serial · code) -#}
+  {%- macro cascade(key, pool) -%}
+    <div><label>Manufacturer</label><select data-casc="{{ key }}" data-level="mfr" required><option value="">Pick a manufacturer</option></select></div>
+    <div><label>Model</label><select data-casc="{{ key }}" data-level="model" required disabled><option value="">Pick a model</option></select></div>
+    <div class="wide"><label>Item <span class="muted">(condition · DOM · serial · code)</span></label>
+      <select name="item" data-casc="{{ key }}" data-level="item" data-keep="{{ form.get('item', '') if panel == key else '' }}" required disabled><option value="">Pick the item</option></select></div>
+    <script type="application/json" id="pool-{{ key }}">{{ pool|tojson }}</script>
+  {%- endmacro %}
   <datalist id="dl-sold">{% for p in sold %}<option value="{{ p.label }}" data-name="{{ p.note }}"></option>{% endfor %}</datalist>
 
   <div class="panel sl-modules">
     <details id="sell" {% if panel == 'sell' %}open{% endif %}>
       <summary>Record a sale</summary>
       <form method="post" action="/sales/new" class="sl-grid">
-        <div class="wide"><label>Item (CC- code or serial)</label>{{ picker('item', 'dl-forsale', forsale, 'Start typing a code, model or serial') }}</div>
+        {{ cascade('sell', forsale) }}
         <div><label>Customer</label><input name="customer" value="{{ form.get('customer', '') }}" data-combo="customers" data-strict required autocomplete="off" placeholder="Pick a customer"></div>
         <div><label>Rep</label><select name="rep"><option value="">—</option>{% for r in reps %}<option value="{{ r.username }}" {% if form.get('rep', g.user.username) == r.username %}selected{% endif %}>{{ r.name }}</option>{% endfor %}</select></div>
         <div><label>Price</label><input name="price" value="{{ form.get('price', '') }}" data-money inputmode="decimal" required placeholder="e.g. 1250.00"></div>
@@ -129,12 +136,13 @@
           <button>Record sale</button>
         </div>
       </form>
-      <p class="muted" style="margin:6px 0 0">Only items in stock show up (not Not for sale, not in repair). A reserved item can only be sold to the customer it's held for.</p>
+      <p class="muted" style="margin:6px 0 0">Only items in stock show up (not Not for sale, not in repair): pick the manufacturer, the model, then the unit.
+        A reserved item can only be sold to the customer it's held for.</p>
     </details>
     <details id="mark" {% if panel == 'mark' %}open{% endif %}>
       <summary>Reserve or mark Not for sale</summary>
       <form method="post" action="/sales/mark" class="sl-grid">
-        <div class="wide"><label>Item (CC- code or serial)</label>{{ picker('item', 'dl-markable', markable, 'Start typing a code, model or serial') }}</div>
+        {{ cascade('mark', markable) }}
         <div class="wide" style="display:flex;gap:16px;flex-wrap:wrap">
           <label style="font-weight:400;display:inline"><input type="radio" name="kind" value="reserved" style="width:auto" {% if form.get('kind', 'reserved') == 'reserved' %}checked{% endif %}> Reserve for a customer</label>
           <label style="font-weight:400;display:inline"><input type="radio" name="kind" value="nfs" style="width:auto" {% if form.get('kind') == 'nfs' %}checked{% endif %}> Not for sale</label>
@@ -213,6 +221,40 @@
     </table>
     </div>
   </div>
+
+<script>
+  /* v1.39: Manufacturer → Model → item pickers on the Sales page */
+  document.querySelectorAll('select[data-level="mfr"]').forEach(function (mfrSel) {
+    var key = mfrSel.dataset.casc;
+    var pool = JSON.parse(document.getElementById('pool-' + key).textContent);
+    var modelSel = document.querySelector('select[data-casc="' + key + '"][data-level="model"]');
+    var itemSel = document.querySelector('select[data-casc="' + key + '"][data-level="item"]');
+    function fill(sel, values, first) {
+      sel.innerHTML = '';
+      var o = document.createElement('option'); o.value = ''; o.textContent = first; sel.appendChild(o);
+      values.forEach(function (v) { var x = document.createElement('option'); x.value = v[0]; x.textContent = v[1]; sel.appendChild(x); });
+      sel.disabled = values.length === 0;
+    }
+    function uniq(list) { return list.filter(function (v, i) { return list.indexOf(v) === i; }).sort(); }
+    fill(mfrSel, uniq(pool.map(function (p) { return p.mfr; })).map(function (m) { return [m, m]; }), 'Pick a manufacturer');
+    mfrSel.disabled = false;
+    mfrSel.addEventListener('change', function () {
+      fill(modelSel, uniq(pool.filter(function (p) { return p.mfr === mfrSel.value; }).map(function (p) { return p.model; })).map(function (m) { return [m, m]; }), 'Pick a model');
+      fill(itemSel, [], 'Pick the item');
+    });
+    modelSel.addEventListener('change', function () {
+      fill(itemSel, pool.filter(function (p) { return p.mfr === mfrSel.value && p.model === modelSel.value; })
+                        .map(function (p) { return [p.label, p.pick + (p.note ? ' · ' + p.note : '')]; }), 'Pick the item');
+    });
+    var keep = itemSel.dataset.keep;            /* after a problem, show the item that was picked */
+    var hit = pool.filter(function (p) { return p.label === keep; })[0];
+    if (hit) {
+      mfrSel.value = hit.mfr; mfrSel.dispatchEvent(new Event('change'));
+      modelSel.value = hit.model; modelSel.dispatchEvent(new Event('change'));
+      itemSel.value = hit.label;
+    }
+  });
+</script>
 
 {% elif mode == 'detail' %}
   <p style="margin:0 0 8px"><a href="{{ '/sales' if can('sale_manage') else '/shipping' }}">← {{ 'Sales' if can('sale_manage') else 'Shipping queue' }}</a></p>

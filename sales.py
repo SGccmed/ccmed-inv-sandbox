@@ -118,14 +118,14 @@ def latest_sale(c, uid):
 
 def to_ship(c):
     """Sales waiting in Shipping → Outbound, oldest first, with the item and its shelf."""
-    return c.execute("""SELECT s.*, u.inventory_code, u.product_raw, u.serial, u.manufacturer,
+    return c.execute("""SELECT s.*, u.inventory_code, u.product_raw, u.serial, u.manufacturer, u.condition, u.dom,
                                COALESCE(u.physical_location, u.location_raw) shelf
                         FROM sales s JOIN units u ON u.id=s.unit_id WHERE s.status='To ship'
                         ORDER BY s.sale_date, s.id""").fetchall()
 
 
 def recently_shipped(c, days=14):
-    return c.execute("""SELECT s.*, u.inventory_code, u.product_raw, u.serial FROM sales s JOIN units u ON u.id=s.unit_id
+    return c.execute("""SELECT s.*, u.inventory_code, u.product_raw, u.serial, u.manufacturer FROM sales s JOIN units u ON u.id=s.unit_id
                         WHERE s.status='Shipped' AND s.shipped_at >= datetime('now', ?) ORDER BY s.shipped_at DESC""",
                      (f'-{int(days)} days',)).fetchall()
 
@@ -191,14 +191,25 @@ def register_sales_routes(app, conn, base_dir):
         return ' · '.join(x for x in [u['inventory_code'] or f"#{u['id']}", u['product_raw'] or '',
                                       f"S/N {u['serial']}" if u['serial'] else ''] if x)
 
+    def parts(u):
+        """What the Manufacturer → Model → item picker shows (v1.39): condition · DOM · serial · code."""
+        mfr = (u['manufacturer'] or '').strip() or 'Other'
+        model = (u['product_raw'] or '').strip()
+        if model.lower().startswith(mfr.lower() + ' '):
+            model = model[len(mfr) + 1:]
+        cond = (u['condition'] or '').replace(' (inferred)', '') or 'Unspecified'
+        return dict(mfr=mfr, model=model or '(no model)',
+                    pick=' · '.join(x for x in [cond, f"DOM {u['dom']}" if u['dom'] else '', f"S/N {u['serial']}" if u['serial'] else 'no S/N',
+                                                 u['inventory_code'] or f"#{u['id']}"] if x))
+
     def pools(c):
         """The three pick lists: for sale (Active, not Not for sale, not in repair), markable (in stock or out on loan /
         rental), and sold (its latest sale isn't returned). Each row: id, label, note."""
-        forsale = [dict(id=u['id'], label=label(u), note=f"reserved for {u['held_for']}" if u['held_for'] else '')
+        forsale = [dict(id=u['id'], label=label(u), note=f"reserved for {u['held_for']}" if u['held_for'] else '', **parts(u))
                    for u in c.execute(f"""SELECT u.*, m.customer held_for FROM units u LEFT JOIN stock_marks m ON m.unit_id=u.id
                                           WHERE u.status='Active' AND u.voided_at IS NULL AND COALESCE(m.kind,'')<>'nfs'
                                           AND NOT {OPEN_CORE} ORDER BY u.inventory_code, u.id""")]
-        markable = [dict(id=u['id'], label=label(u), note=u['status'] if u['status'] != 'Active' else '')
+        markable = [dict(id=u['id'], label=label(u), note=u['status'] if u['status'] != 'Active' else '', **parts(u))
                     for u in c.execute("""SELECT u.* FROM units u LEFT JOIN stock_marks m ON m.unit_id=u.id
                                           WHERE u.status IN ('Active','On loan','Rental') AND u.voided_at IS NULL AND m.unit_id IS NULL
                                           ORDER BY u.inventory_code, u.id""")]
@@ -550,4 +561,50 @@ def register_sales_routes(app, conn, base_dir):
         finally:
             c.close()
         # A page of its own (no sidebar), made to print. Never shows a price.
-        return render_template_string(body, mode='slip', s=s, client=client, contact=contact, today=date.today().isoformat())
+        return render_template_string(body, mode='slip', s=s, client=client, contact=contact, today=date.today().isoformat(),
+                                      doc=dict(label='Sale', back=f'/sales/{sid}', note=''))
+
+    def slip_for(kind, row, client):
+        """v1.39: the same packing slip for a loaner or a customer repair going back (no prices on either)."""
+        c = conn()
+        try:
+            contact = c.execute('SELECT * FROM client_contacts WHERE client_id=? AND active=1 ORDER BY is_primary DESC, id LIMIT 1',
+                                (client['id'],)).fetchone() if client else None
+        finally:
+            c.close()
+        return render_template_string(body, mode='slip', s=row, client=client, contact=contact, today=date.today().isoformat(), doc=kind)
+
+    @app.get('/loaners/<int:lid>/slip')
+    def loaner_slip(lid):
+        c = conn()
+        try:
+            l = c.execute("""SELECT l.*, u.inventory_code, u.product_raw, u.manufacturer, u.serial unit_serial, r.inventory_code ticket_code, r.rma
+                             FROM loaners l LEFT JOIN units u ON u.id=l.unit_id LEFT JOIN customer_repairs r ON r.id=l.repair_id
+                             WHERE l.id=?""", (lid,)).fetchone()
+            if l is None:
+                abort(404)
+            client = c.execute('SELECT * FROM clients WHERE id=?', (l['client_id'],)).fetchone() if l['client_id'] else None
+        finally:
+            c.close()
+        row = dict(code=l['code'], sale_date=l['out_date'], po='', customer=l['customer'],
+                   ship_to=(client['shipping_address'] or client['billing_address']) if client else '', manufacturer=l['manufacturer'] or '',
+                   product_raw=l['product_raw'] or l['model'] or '', serial=l['unit_serial'] or l['serial'], inventory_code=l['inventory_code'] or '')
+        note = 'Loaner while your unit is in repair' + (f" ({l['ticket_code'] or l['rma']})" if l['repair_id'] else '') + \
+               (f"; please return it by {l['due_date']}" if l['due_date'] else '; please return it when your unit is back')
+        return slip_for(dict(label='Loaner', back=f'/loaners/{lid}', note=note), row, client)
+
+    @app.get('/repairs/<int:rid>/slip')
+    def repair_slip(rid):
+        c = conn()
+        try:
+            r = c.execute('SELECT * FROM customer_repairs WHERE id=?', (rid,)).fetchone()
+            if r is None:
+                abort(404)
+            client = c.execute('SELECT * FROM clients WHERE id=?', (r['client_id'],)).fetchone() if r['client_id'] else None
+        finally:
+            c.close()
+        row = dict(code=r['inventory_code'] or r['rma'], sale_date=date.today().isoformat(), po=r['customer_po'] if 'customer_po' in r.keys() else '',
+                   customer=r['customer'], ship_to=(client['shipping_address'] or client['billing_address']) if client else '',
+                   manufacturer=r['manufacturer'] or '', product_raw=r['model'] or '', serial=r['serial'], inventory_code=r['rma'] or '')
+        return slip_for(dict(label='Repair', back=f'/repairs/{rid}', note=f"Your unit, returned after repair (RMA {r['rma']})" if r['rma'] else 'Your unit, returned after repair'),
+                        row, client)

@@ -119,7 +119,7 @@ check('1250' not in body, 'tech sees price in log/page')
 r = sales.post('/repairs/new', data={'customer': 'CL-00001', 'rma': '', 'received_date': '2026-10-30', 'serial': 'ABC123', 'assigned_to': 'repair'}, headers=H)
 check(r.status_code == 302, f'new ticket {r.status_code}')
 c = TK.conn(); t = c.execute('SELECT * FROM customer_repairs ORDER BY id DESC LIMIT 1').fetchone(); c.close()
-check(re.match(r'RMA-1\d{4}$', t['rma']) and t['stage'] == 'Received' and t['assigned_to'] == 'repair', f'new ticket {dict(t)}')
+check(re.match(r'RMA-\d{6}-\d{3}$', t['rma']) and t['stage'] == 'Received' and t['assigned_to'] == 'repair', f'new ticket {dict(t)}')
 adm2 = client('sgascoine')
 form = {'type[]': ['RP', 'RP', 'CC'], 'product[]': ['C5-1', 'L12', 'EPIQ'], 'customer[]': ['CL-00002', 'CL-00003', ''], 'rma[]': ['', '', ''],
         'technician[]': ['repair', '', ''], 'manufacturer[]': ['Philips', 'GE', 'Philips'], 'serial[]': ['S1', 'S2', 'S3'], 'location[]': ['Repair', 'Repair', 'A1'],

@@ -240,7 +240,7 @@
                       <label>Condition</label>
                       <select name="condition[]">
                         <option value="">Unspecified</option>
-                        {% for cond in ['New', 'Used', 'Refurbished', 'For Parts'] %}
+                        {% for cond in ['New', 'Open box', 'Refurbished', 'Used', 'For Parts'] %}
                           <option {% if r.condition == cond %}selected{% endif %}>{{ cond }}</option>
                         {% endfor %}
                       </select>

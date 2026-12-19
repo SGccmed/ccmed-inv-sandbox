@@ -65,7 +65,7 @@ check('Reserved (expired)' in html, 'stock list: Reserved pill, expired hold')
 html = page(sales, f'/unit/{u1}')
 check('Reserved' in html and cl1['name'] in html and 'hold expired' in html and 'action="/sales/clear' not in html, 'item page: hold shown, read-only')
 check(f'action="/sales/clear/{u1}"' in page(sales, '/sales'), 'Sales page: Clear button')
-check(item(u1) + ' ·' not in page(sales, '/sales').split('id="dl-markable"')[1].split('</datalist>')[0], 'a held item is not offered to reserve again')
+check(item(u1) + ' ·' not in page(sales, '/sales').split('id="pool-mark"')[1].split('</script>')[0], 'a held item is not offered to reserve again')   # v1.39 picker list
 check('Reserved for ' + cl1['name'] in page(sales, f'/unit/{u1}'), 'reservation in the Product history')
 sales.post(f'/unit/{u1}/loan-out', data={'customer': cl2['client_code']}, headers=H)
 check(unit(u1)['status'] == 'Active' and any('reserved for' in x for x in flashes(sales)), 'reserved: loan out refused')
